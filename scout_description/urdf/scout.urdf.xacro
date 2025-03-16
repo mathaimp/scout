@@ -4,7 +4,7 @@
   <!-- Include Macros -->
   <xacro:include filename="$(find scout_description)/urdf/scout_macro.xacro" />
   <xacro:include filename="$(find scout_description)/urdf/transmissions.xacro" />
-  <!-- <xacro:include filename="$(find scout_description)/urdf/accessories.urdf.xacro" /> -->
+  <xacro:include filename="$(find scout_description)/urdf/accessories.urdf.xacro" />
 
   <!-- Robot description -->
   <!-- STATIC Links -->
@@ -158,6 +158,7 @@
                     damping="0.0"
                     friction="0.0"
                     lower="${-pi/2}"
+
                     upper="2.59"/>
   <!-- LOWER LEG -->
   <xacro:mesh_link name="front_left_lower_leg"
@@ -209,6 +210,7 @@
               height="0.065"
               matname="black"
               meshfile="package://scout_description/stl/OpenQuadruped/LEFT_HIP.stl"
+
               meshscale="1 1 1" /> <!-- m to mm -->
   <xacro:rev_joint name="motor_back_left_hip" type="revolute"
                     axis_xyz="1 0 0"
@@ -233,6 +235,7 @@
               meshscale="1 1 1" /> <!-- m to mm -->
   <xacro:rev_joint name="motor_back_left_upper_leg" type="revolute"
                     axis_xyz="0 1 0"
+
                     origin_rpy="0 0 0" origin_xyz="0.0015 0.045 -0.0087"
                     parent="back_left_hip" child="back_left_upper_leg"
                     effort="4.0" velocity="4.0"
@@ -320,6 +323,7 @@
                     damping="0.0"
                     friction="0.0"
                     lower="${-pi/2}"
+
                     upper="2.59"/>
   <!-- LOWER LEG -->
   <xacro:mesh_link name="front_right_lower_leg"
@@ -474,16 +478,7 @@
 <xacro:frame_joint name="base_back_bracket" type="fixed"
                   origin_rpy="0 0 0" origin_xyz="0 0 0"
                   parent="base_link" child="back_bracket"/>
-     
-<xacro:quadruped_transmission leg="front_left"/>
-<xacro:quadruped_transmission leg="front_right"/>
-<xacro:quadruped_transmission leg="back_left"/>
-<xacro:quadruped_transmission leg="back_right"/>  
 
-<!-- <gazebo> -->
-<!-- 	<plugin name="gazebo_ros_control" filename="libgazebo_ros_control.so"> -->
-<!--       <robotNamespace>/scout</robotNamespace> -->
-<!-- 	</plugin> -->
-<!-- </gazebo> -->
+  <xacro:include filename="$(find scout_description)/urdf/control.xacro" />
 
 </robot>

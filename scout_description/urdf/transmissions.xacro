@@ -4,10 +4,10 @@
         <transmission name="${leg}_hip_joint_trans">
             <type>transmission_interface/SimpleTransmission</type>
             <joint name="motor_${leg}_hip">
-                <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+                <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
             </joint>
             <actuator name="${leg}_hip_joint_motor">
-                <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+                <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
                 <mechanicalReduction>1</mechanicalReduction>
             </actuator>
         </transmission>
@@ -18,7 +18,7 @@
 
             </joint>
             <actuator name="${leg}_upper_leg_joint_motor">
-                <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+                <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
                 <mechanicalReduction>1</mechanicalReduction>
             </actuator>
         </transmission>
@@ -26,10 +26,10 @@
         <transmission name="${leg}_lower_leg_joint_trans">
             <type>transmission_interface/SimpleTransmission</type>
             <joint name="motor_${leg}_upper_leg">
-                <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+                <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
             </joint>
             <actuator name="${leg}_lower_joint_motor">
-                <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+                <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
                 <mechanicalReduction>1</mechanicalReduction>
             </actuator>
         </transmission>

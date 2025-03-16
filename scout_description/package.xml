@@ -18,5 +18,7 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <!-- Get meshes for gazebo so all other packages can use it -->
+    <gazebo_ros gazebo_model_path="${prefix}/.."/>
   </export>
 </package>

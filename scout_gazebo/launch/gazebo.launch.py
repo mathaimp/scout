@@ -7,16 +7,23 @@ from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitut
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
-from launch.actions import IncludeLaunchDescription
+from launch.actions import (
+    IncludeLaunchDescription,
+    RegisterEventHandler,
+    ExecuteProcess,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from ros_gz_bridge.actions import RosGzBridge
 from ros_gz_sim.actions import GzServer
+from launch.event_handlers import OnProcessExit
 
 
 def generate_launch_description():
     package_path = get_package_share_path("scout_description")
-    default_model_path = package_path / "urdf/scout.urdf.xacro"
-    bridge_config_path = os.path.join(get_package_share_path("scout_gazebo"), 'config', 'bridge.yaml')
+    default_model_path = package_path / "urdf/scout_full.urdf.xacro"
+    bridge_config_path = os.path.join(
+        get_package_share_path("scout_gazebo"), "config", "bridge.yaml"
+    )
 
     gui_arg = DeclareLaunchArgument(
         name="gui",
@@ -28,17 +35,13 @@ def generate_launch_description():
         description="Absolute path to robot urdf file",
     )
     default_world = os.path.join(
-        get_package_share_path("scout_gazebo"),
-        'worlds',
-        'empty.world'
-    )    
-    
-    world = LaunchConfiguration('world')
+        get_package_share_path("scout_gazebo"), "worlds", "empty.world"
+    )
+
+    world = LaunchConfiguration("world")
 
     world_arg = DeclareLaunchArgument(
-        'world',
-        default_value=default_world,
-        description='World to load'
+        "world", default_value=default_world, description="World to load"
     )
 
     robot_description = ParameterValue(
@@ -52,9 +55,9 @@ def generate_launch_description():
     )
     gzserver_cmd = GzServer(
         world_sdf_file=world,
-        container_name='ros_gz_container',
-        create_own_container='True',
-        use_composition='True',
+        container_name="ros_gz_container",
+        create_own_container="True",
+        use_composition="True",
     )
 
     gzclient_cmd = IncludeLaunchDescription(
@@ -65,7 +68,7 @@ def generate_launch_description():
         ),
         launch_arguments={"gz_args": "-g -v4 "}.items(),
     )
-    start_gazebo_ros_spawner_cmd = Node(
+    spawn_entity = Node(
         package="ros_gz_sim",
         executable="create",
         arguments=[
@@ -83,18 +86,36 @@ def generate_launch_description():
         output="screen",
     )
     bridge = RosGzBridge(
-        bridge_name='ros_gz_bridge',
+        bridge_name="ros_gz_bridge",
         config_file=bridge_config_path,
-        container_name='ros_gz_container',
-        create_own_container='False',
-        use_composition='True',
-    )
-    image_bridge = Node(
-        package="ros_gz_image",
-        executable="image_bridge",
-        arguments=["rgbd_camera/image", "rgbd_camera/depth_image"]
+        container_name="ros_gz_container",
+        create_own_container="False",
+        use_composition="True",
     )
 
+    load_joint_state_controller = ExecuteProcess(
+        cmd=[
+            "ros2",
+            "control",
+            "load_controller",
+            "--set-state",
+            "active",
+            "joint_state_broadcaster",
+        ],
+        output="screen",
+    )
+
+    laod_forward_command_controller = ExecuteProcess(
+        cmd=[
+            "ros2",
+            "control",
+            "load_controller",
+            "--set-state",
+            "active",
+            "gazebo_joint_controller",
+        ],
+        output="screen",
+    )
 
     return LaunchDescription(
         [
@@ -105,7 +126,18 @@ def generate_launch_description():
             gzserver_cmd,
             bridge,
             gzclient_cmd,
-            start_gazebo_ros_spawner_cmd,
-            image_bridge
+            spawn_entity,
+            RegisterEventHandler(
+                event_handler=OnProcessExit(
+                    target_action=spawn_entity,
+                    on_exit=[load_joint_state_controller],
+                )
+            ),
+            RegisterEventHandler(
+                event_handler=OnProcessExit(
+                    target_action=load_joint_state_controller,
+                    on_exit=[laod_forward_command_controller],
+                )
+            ),
         ]
     )

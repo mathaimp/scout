@@ -20,7 +20,7 @@ from launch.event_handlers import OnProcessExit
 
 def generate_launch_description():
     package_path = get_package_share_path("scout_description")
-    default_model_path = package_path / "urdf/scout_full.urdf.xacro"
+    default_model_path = package_path / "urdf/scout.urdf.xacro"
     bridge_config_path = os.path.join(
         get_package_share_path("scout_gazebo"), "config", "bridge.yaml"
     )
@@ -91,6 +91,7 @@ def generate_launch_description():
         container_name="ros_gz_container",
         create_own_container="False",
         use_composition="True",
+        extra_bridge_params=[dict()],
     )
 
     load_joint_state_controller = ExecuteProcess(
@@ -105,7 +106,7 @@ def generate_launch_description():
         output="screen",
     )
 
-    laod_forward_command_controller = ExecuteProcess(
+    load_forward_command_controller = ExecuteProcess(
         cmd=[
             "ros2",
             "control",
@@ -136,7 +137,7 @@ def generate_launch_description():
             RegisterEventHandler(
                 event_handler=OnProcessExit(
                     target_action=load_joint_state_controller,
-                    on_exit=[laod_forward_command_controller],
+                    on_exit=[load_forward_command_controller],
                 )
             ),
         ]

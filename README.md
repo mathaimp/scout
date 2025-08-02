@@ -1,0 +1,24 @@
+# Scout
+
+## Motivation
+A Quadruped simulator that has both a ros2 simulation as well as a pybullet simulation for Simple testing.
+The physical Quadruped is inspired from the OpenQuadruped (spot-mini-mini)
+
+## Installing
+1. Clone the repo
+```
+git@github.com:mathewp88/scout.git
+```
+2. Install rosdeps
+```
+rosdep install --from-paths src --ignore-src -r -y
+```
+(If you are not in a python env, you may need to run with the ```PIP_BREAK_SYSTEM_PACKAGES=1``` flag)
+3. View the robot in rviz
+```
+ros2 launch scout_description description.launch.py
+```
+4. Launch gazebo simulation
+```
+ros2 launch scout_gazebo gazebo.launch.py
+```

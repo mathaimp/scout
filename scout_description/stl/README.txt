@@ -17,12 +17,12 @@
 
 
 http://www.thingiverse.com/thing:3445283
-Spotmicro - robot dog by KDY0523 is licensed under the Creative Commons - Attribution license.
+scoutmicro - robot dog by KDY0523 is licensed under the Creative Commons - Attribution license.
 http://creativecommons.org/licenses/by/3.0/
 
 # Summary
 
-I designed Spotmicro inspired by the Spotmini of Boston Dynamics.
+I designed scoutmicro inspired by the scoutmini of Boston Dynamics.
 
 It works on the basis of the Arduino mega, and if you use a different board, you have to redesign the 'plate' file yourself and print the non-mega file instead of the regular file.
 

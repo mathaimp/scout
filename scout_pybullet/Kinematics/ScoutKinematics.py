@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 import numpy as np
 from scout_pybullet.Kinematics.LegKinematics import LegIK

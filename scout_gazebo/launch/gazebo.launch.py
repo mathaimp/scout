@@ -91,7 +91,6 @@ def generate_launch_description():
         container_name="ros_gz_container",
         create_own_container="False",
         use_composition="True",
-        extra_bridge_params=[dict()],
     )
 
     load_joint_state_controller = ExecuteProcess(

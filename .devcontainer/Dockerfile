@@ -46,13 +46,13 @@ RUN curl -L -s -o /tmp/ros2-apt-source.deb https://github.com/ros-infrastructure
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-# Create non root user with sudo privilege
-RUN groupadd --gid $USER_GID $USERNAME \
-    && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME \
-    && apt-get update \
-    && apt-get install -y sudo \
+# Create non-root user by modifying the default 'ubuntu' user to avoid UID/GID conflicts
+RUN apt-get update && apt-get install -y --no-install-recommends sudo \
+    && groupmod -g $USER_GID -n $USERNAME ubuntu \
+    && usermod -l $USERNAME -u $USER_UID -g $USER_GID -d /home/$USERNAME -m ubuntu \
     && echo $USERNAME ALL=\(root\) NOPASSWD:ALL > /etc/sudoers.d/$USERNAME \
-    && chmod 0440 /etc/sudoers.d/$USERNAME
+    && chmod 0440 /etc/sudoers.d/$USERNAME \
+    && rm -rf /var/lib/apt/lists/*
 USER $USERNAME
 
 ENV ROS_DISTRO=$ROS_DISTRO

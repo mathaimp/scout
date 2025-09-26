@@ -117,7 +117,7 @@ RUN sudo apt-get update \
     vim \
     nano \
     tree \
-    python3.10-venv \
+    python3-venv \
     wget \
     && sudo apt-get autoremove -y \
     && sudo apt-get clean -y \

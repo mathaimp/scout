@@ -1,4 +1,4 @@
-FROM ubuntu:noble
+FROM nvidia/cuda:12.8.1-base-ubuntu24.04
 
 # basic args
 ARG ROS_DISTRO=jazzy
@@ -46,13 +46,13 @@ RUN curl -L -s -o /tmp/ros2-apt-source.deb https://github.com/ros-infrastructure
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-# Create non-root user by modifying the default 'ubuntu' user to avoid UID/GID conflicts
-RUN apt-get update && apt-get install -y --no-install-recommends sudo \
-    && groupmod -g $USER_GID -n $USERNAME ubuntu \
-    && usermod -l $USERNAME -u $USER_UID -g $USER_GID -d /home/$USERNAME -m ubuntu \
+# Create non root user with sudo privilege
+RUN groupadd --gid $USER_GID $USERNAME \
+    && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME \
+    && apt-get update \
+    && apt-get install -y sudo \
     && echo $USERNAME ALL=\(root\) NOPASSWD:ALL > /etc/sudoers.d/$USERNAME \
-    && chmod 0440 /etc/sudoers.d/$USERNAME \
-    && rm -rf /var/lib/apt/lists/*
+    && chmod 0440 /etc/sudoers.d/$USERNAME
 USER $USERNAME
 
 ENV ROS_DISTRO=$ROS_DISTRO
@@ -112,6 +112,13 @@ RUN sudo apt-get update \
     at \
     v4l-utils \
     xterm \
+    xterm \
+    tmux \
+    vim \
+    nano \
+    tree \
+    python3.10-venv \
+    wget \
     && sudo apt-get autoremove -y \
     && sudo apt-get clean -y \
     && sudo rm -rf /var/lib/apt/lists/*

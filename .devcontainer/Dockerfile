@@ -152,5 +152,6 @@ RUN sudo apt-get update \
 
 # pybullet
 RUN sudo apt-get update \
+    && sudo apt-get install python3-full \ 
     && pip3 install pybullet \
     && sudo rm -rf /var/lib/apt/lists/*

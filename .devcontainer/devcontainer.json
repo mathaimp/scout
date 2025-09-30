@@ -1,6 +1,6 @@
 {
     "name": "Scout Development on AMD64/x86",
-    "image": "ghcr.io/rtarun1/scout_base:dev0.0.1",
+    "image": "ghcr.io/rtarun1/scout_base:v0.1",
     "privileged": true,
     "workspaceMount": "source=${localWorkspaceFolder},target=/home/container_user/scout_ws/src,type=bind",
     "workspaceFolder": "/home/container_user/scout_ws/src",
@@ -48,13 +48,13 @@
         "XDG_RUNTIME_DIR": "${localEnv:XDG_RUNTIME_DIR}",
         "PULSE_SERVER": "${localEnv:PULSE_SERVER}",
         "QT_X11_NO_MITSHM": "1",
-        "LIBGL_ALWAYS_SOFTWARE": "1", // Needed for software rendering of opengl ( Comment this off if you face any lag in Gazebo )
-        // "NVIDIA_DRIVER_CAPABILITIES": "all",
-        // "NVIDIA_VISIBLE_DEVICES": "all"
+        // "LIBGL_ALWAYS_SOFTWARE": "1", // Needed for software rendering of opengl ( Comment this off if you face any lag in Gazebo )
+        "NVIDIA_DRIVER_CAPABILITIES": "all",
+        "NVIDIA_VISIBLE_DEVICES": "all",
         "ROS_DOMAIN_ID": "19" // Adding this will restrict your ROS 2 nodes to communicate only with systems in the network with same ROS_DOMAIN_ID, preventing interference from other ROS 2 nodes on the same network.
     },
     "runArgs": [
-        // "--gpus=all", // Comment this off if you don't have a GPU
+        "--gpus=all", // Comment this off if you don't have a GPU
         "--cap-add=SYS_NICE",
         "--ulimit=rtprio=99",
         "--ulimit=rttime=-1",

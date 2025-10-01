@@ -1,4 +1,4 @@
-FROM ubuntu:focal
+FROM ubuntu:noble
 
 # basic args
 ARG ROS_DISTRO=jazzy

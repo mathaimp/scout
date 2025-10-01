@@ -157,7 +157,9 @@ RUN mkdir uros_ws && cd uros_ws && \
     git clone -b $ROS_DISTRO https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup 
 
 WORKDIR /home/$USERNAME/uros_ws
-RUN rosdep update && rosdep install --from-paths src --ignore-src -y && \
+RUN sudo apt-get update && \
+    source /opt/ros/$ROS_DISTRO/setup.bash && \
+    rosdep update && rosdep install --from-paths src --ignore-src -y && \
     colcon build && \
     echo "source /home/$USERNAME/uros_ws/install/local_setup.bash" | sudo tee -a ~/.bashrc > /dev/null
 

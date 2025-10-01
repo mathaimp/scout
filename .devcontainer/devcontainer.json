@@ -1,6 +1,6 @@
 {
     "name": "Scout Development on AMD64/x86",
-    "image": "ghcr.io/rtarun1/scout_base:v0.1",
+    "image": "ghcr.io/rtarun1/scout_base:v0.3",
     "privileged": true,
     "workspaceMount": "source=${localWorkspaceFolder},target=/home/container_user/scout_ws/src,type=bind",
     "workspaceFolder": "/home/container_user/scout_ws/src",

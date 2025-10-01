@@ -97,7 +97,7 @@ RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" | sudo tee -a ~/.bashrc > /d
 
 # Install Basic deps
 RUN sudo apt-get update \
-    && sudo apt-get -y install --no-install-recommends\
+    && sudo apt-get -y install --no-install-recommends \
     libssl-dev \
     libusb-1.0-0-dev \
     libudev-dev \
@@ -112,13 +112,21 @@ RUN sudo apt-get update \
     at \
     v4l-utils \
     xterm \
-    xterm \
     tmux \
     vim \
     nano \
     tree \
     python3-venv \
-    wget \
+    flex \
+    bison \
+    gperf \
+    python3 \
+    python3-pip \
+    ninja-build \
+    ccache \
+    libffi-dev \
+    dfu-util \
+    libusb-1.0-0 \
     && sudo apt-get autoremove -y \
     && sudo apt-get clean -y \
     && sudo rm -rf /var/lib/apt/lists/*
@@ -129,9 +137,17 @@ RUN mkdir uros_ws && cd uros_ws && \
     git clone -b $ROS_DISTRO https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup 
 
 WORKDIR /home/$USERNAME/uros_ws
-RUN rosdep update && rosdep install --from-paths src --ignore-src -y \
-    colcon build \
-    echo "source /home/$USERNAME/uros_ws/install/local_setup.bash" | sudo tee -a ~/.bashrc > /dev/null 
+RUN rosdep update && rosdep install --from-paths src --ignore-src -y && \
+    colcon build && \
+    echo "source /home/$USERNAME/uros_ws/install/local_setup.bash" | sudo tee -a ~/.bashrc > /dev/null
+
+# ESP_IDF
+WORKDIR /home/$USERNAME
+RUN mkdir esp && cd esp && \
+    git clone -b v5.4.2 --recursive https://github.com/espressif/esp-idf.git
+
+WORKDIR /home/$USERNAME/esp/esp-idf
+RUN ./install.sh esp32
 
 # # Build and install Realsense-SDK
 # WORKDIR /home/$USERNAME

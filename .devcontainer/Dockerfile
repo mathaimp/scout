@@ -120,6 +120,7 @@ RUN sudo apt-get update \
     flex \
     bison \
     gperf \
+    clang-tidy \
     python3 \
     python3-pip \
     ninja-build \

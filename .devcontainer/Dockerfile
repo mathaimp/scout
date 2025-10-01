@@ -119,6 +119,8 @@ RUN sudo apt-get update \
     python3-venv \
     flex \
     bison \
+    libncurses-dev \
+    usbutils \
     gperf \
     clang-tidy \
     python3 \
@@ -138,7 +140,8 @@ RUN mkdir uros_ws && cd uros_ws && \
     git clone -b $ROS_DISTRO https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup 
 
 WORKDIR /home/$USERNAME/uros_ws
-RUN sudo colcon build && \
+RUN rosdep update && rosdep install --from-paths src --ignore-src -y && \
+    colcon build && \
     echo "source /home/$USERNAME/uros_ws/install/local_setup.bash" | sudo tee -a ~/.bashrc > /dev/null
 
 # ESP_IDF

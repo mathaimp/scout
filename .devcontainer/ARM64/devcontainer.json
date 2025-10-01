@@ -1,0 +1,71 @@
+{
+    "name": "Scout Development on AMD64/x86",
+    "image": "ghcr.io/rtarun1/scout_base_arm:v0.3",
+    "privileged": true,
+    "workspaceMount": "source=${localWorkspaceFolder},target=/home/container_user/scout_ws/src,type=bind",
+    "workspaceFolder": "/home/container_user/uros_ws",
+    "customizations": {
+        "vscode": {
+            "settings": {
+                "actionButtons": {
+                    "defaultColor": "#ff0034",
+                    "loadNpmCommands": false,
+                    "reloadButton": "♻️",
+                    "commands": [
+                        {
+                            "name": "Build WS",
+                            "cwd": "/home/container_user/scout_ws",
+                            "color": "aqua",
+                            "singleInstance": true,
+                            "command": "colcon build --symlink-install --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && source install/setup.bash"
+                        }
+                    ]
+                },
+                "C_Cpp.default.intelliSenseMode": "gcc-x64"
+            },
+            "extensions": [
+                "althack.ament-task-provider",
+                "betwo.b2-catkin-tools",
+                "DotJoshJohnson.xml",
+                "ms-azuretools.vscode-docker",
+                "Ranch-Hand-Robotics.rde-pack",
+                "ms-python.python",
+                "ms-vscode.cpptools",
+                "redhat.vscode-yaml",
+                "seunlanlege.action-buttons",
+                "smilerobotics.urdf",
+                "streetsidesoftware.code-spell-checker",
+                "twxs.cmake",
+                "yzhang.markdown-all-in-one",
+                "zachflower.uncrustify",
+                "akhail.save-typing"
+            ]
+        }
+    },
+    "containerEnv": {
+        "DISPLAY": "${localEnv:DISPLAY}", // Needed for GUI try ":0" for windows
+        "WAYLAND_DISPLAY": "${localEnv:WAYLAND_DISPLAY}",
+        "XDG_RUNTIME_DIR": "${localEnv:XDG_RUNTIME_DIR}",
+        "PULSE_SERVER": "${localEnv:PULSE_SERVER}",
+        "QT_X11_NO_MITSHM": "1",
+        // "LIBGL_ALWAYS_SOFTWARE": "1", // Needed for software rendering of opengl ( Comment this off if you face any lag in Gazebo )
+        "NVIDIA_DRIVER_CAPABILITIES": "all",
+        "NVIDIA_VISIBLE_DEVICES": "all",
+        "ROS_DOMAIN_ID": "19" // Adding this will restrict your ROS 2 nodes to communicate only with systems in the network with same ROS_DOMAIN_ID, preventing interference from other ROS 2 nodes on the same network.
+    },
+    "runArgs": [
+        "--gpus=all", // Comment this off if you don't have a GPU
+        "--cap-add=SYS_NICE",
+        "--ulimit=rtprio=99",
+        "--ulimit=rttime=-1",
+        "--ulimit=memlock=8428281856",
+        "--cap-add=all",
+        "--security-opt=seccomp:unconfined",
+        "--security-opt=apparmor:unconfined",
+        // "--device=/dev/ttyACM0", // Motor driver only
+        "--volume=/dev:/dev", // Realsense and Motor driver
+        "--net=host",
+        "--ipc=host"
+    ],
+    "postStartCommand": "sudo chown -R container_user:container_user /home/container_user/scout_ws /run"
+}

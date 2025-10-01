@@ -1,4 +1,4 @@
-FROM ubuntu:noble
+FROM arm64v8/ubuntu:noble
 
 # basic args
 ARG ROS_DISTRO=jazzy

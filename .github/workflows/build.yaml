@@ -1,39 +1,89 @@
-name: Build ROS Containers
+name: Build scout Containers
 
 on:
   push:
-    # branches: [ main, master ]
     tags:
-      - 'dev*'  # This will trigger on any tag starting with 'dev', like dev1.0.0
-      - 'v*'  # This will trigger on any tag starting with 'v', like v1.0.0
-  # pull_request:
-  #   branches: [ main, master ]
+      - 'dev*'
+      - 'v*'
 
 jobs:
-  get_tags:
-    name: ROS2 Humble Base Images (AMD64)
+
+  # Stage 0: Check conditions and set variables
+  get-version:
     runs-on: ubuntu-latest
+
     outputs:
-      image_version: ${{ steps.image_name.outputs.image_version }}
+      image_version: ${{ steps.set_version.outputs.image_version }}
+
     permissions:
       packages: write
       contents: read
       pull-requests: write
+
     steps:
-      - name: Set up GitHub Actions environment
-        id: image_name
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set image version
+        id: set_version
         run: |
           echo "image_version=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-  main_build:
-    needs: get_tags
-    name: Build and push Docker image  
-    uses: ./.github/workflows/build-workflow.yaml
+
+
+  # Stage 1: Wheelchair images (AMD64/x86)
+  scout_AMD64:
+    needs: get-version
+    name: Scout Image (AMD64)
     permissions:
       packages: write
       contents: read
-      pull-requests: write
+    strategy:
+      matrix:
+        config:
+          - { build_context: '.devcontainer/AMD64', image_name: 'scout_base', image_version: "${{ needs.get-version.outputs.image_version }}" }
+    uses: ./.github/workflows/build-workflow.yaml
     with:
-      build_context: .devcontainer
-      image_name: scout_base
-      image_version: ${{ needs.get_tags.outputs.image_version }}
-      runs_on: ubuntu-latest
+      build_context: ${{ matrix.config.build_context }}
+      image_name: ${{ matrix.config.image_name }}
+      image_version: ${{ matrix.config.image_version }}
+      runs_on: ubuntu-24.04
+
+# Stage 1: Wheelchair images (Jetson/ARM)
+  scout_ARM64:
+    needs: get-version
+    name: Scout Image (ARM64)
+    permissions:
+      packages: write
+      contents: read
+    strategy:
+      matrix:
+        config:
+          - { build_context: '.devcontainer/ARM64', image_name: 'scout_base_arm', image_version: "${{ needs.get-version.outputs.image_version }}" }
+    uses: ./.github/workflows/build-workflow.yaml
+    with:
+      build_context: ${{ matrix.config.build_context }}
+      image_name: ${{ matrix.config.image_name }}
+      image_version: ${{ matrix.config.image_version }}
+      runs_on: ubuntu-24.04-arm
+
+  # Stage 2: Create release
+  # if the tag is v*, create a pre-release
+  create-release:
+    needs: [scout_AMD64, scout_ARM64]
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create Release
+        id: create_release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ github.ref_name }}
+          prerelease: true
+          generateReleaseNotes: true

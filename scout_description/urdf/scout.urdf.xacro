@@ -19,7 +19,7 @@
               length="0.114"
               width="0.2"
               height="0.1"
-              matname="orange"
+              matname="Purple"
               meshfile="package://scout_description/stl/OpenQuadruped/MAINBODY.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
 
@@ -71,7 +71,7 @@
               length="0.114"
               width="0.045"
               height="0.085"
-              matname="orange"
+              matname="Purple"
               meshfile="package://scout_description/stl/OpenQuadruped/Front.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
 
@@ -84,7 +84,7 @@
               length="0.114"
               width="0.075"
               height="0.085"
-              matname="orange"
+              matname="Purple"
               meshfile="package://scout_description/stl/OpenQuadruped/Back.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
 
@@ -191,7 +191,7 @@
               width="0.065"
               height="0.065"
               radius="0.02"
-              matname="orange"
+              matname="grey"
               meshfile="package://scout_description/stl/OpenQuadruped/LEFT_FOOT.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
   <xacro:frame_joint name="front_left_leg_foot" type="fixed"
@@ -274,7 +274,7 @@
               width="0.065"
               height="0.065"
               radius="0.02"
-              matname="orange"
+              matname="grey"
               meshfile="package://scout_description/stl/OpenQuadruped/LEFT_FOOT.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
   <xacro:frame_joint name="back_left_leg_foot" type="fixed"
@@ -356,7 +356,7 @@
               width="0.065"
               height="0.065"
               radius="0.02"
-              matname="orange"
+              matname="grey"
               meshfile="package://scout_description/stl/OpenQuadruped/RIGHT_FOOT.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
   <xacro:frame_joint name="front_right_leg_foot" type="fixed"
@@ -437,7 +437,7 @@
               width="0.065"
               height="0.065"
               radius="0.02"
-              matname="orange"
+              matname="grey"
               meshfile="package://scout_description/stl/OpenQuadruped/RIGHT_FOOT.stl"
               meshscale="1 1 1" /> <!-- m to mm -->
   <xacro:frame_joint name="back_right_leg_foot" type="fixed"

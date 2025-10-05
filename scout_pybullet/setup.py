@@ -12,7 +12,7 @@ if requirements_path.exists():
 
 setup(
     name=package_name,
-    version="0.0.0",
+    version="0.1.0",
     packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
@@ -20,11 +20,10 @@ setup(
     ],
     install_requires=install_requires,
     zip_safe=True,
-    maintainer="root",
-    maintainer_email="root@todo.todo",
-    description="TODO: Package description",
-    license="TODO: License declaration",
-    tests_require=["pytest"],
+    maintainer="Mathai Mathew",
+    maintainer_email="mathewp8616@gmail.com",
+    description="Scout RL Pybullet Sim",
+    license="BSD",
     entry_points={
         "console_scripts": [],
     },

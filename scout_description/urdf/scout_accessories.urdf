@@ -4,7 +4,7 @@
 <!-- |    EDITING THIS FILE BY HAND IS NOT RECOMMENDED                                 | -->
 <!-- =================================================================================== -->
 <robot name="scout">
-  <material name="orange">
+  <material name="Purple">
     <color rgba="1.0 0.5 0.0 1"/>
   </material>
   <material name="black">
@@ -140,7 +140,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/MAINBODY.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="Purple"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="0 0 0"/>
@@ -156,7 +156,7 @@
     </inertial>
   </link>
   <gazebo reference="base_inertia">
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <!-- m to mm -->
   <link name="battery">
@@ -240,7 +240,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/Front.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="black"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="0.16 0 0.006"/>
@@ -256,7 +256,7 @@
     </inertial>
   </link>
   <gazebo reference="front">
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <!-- m to mm -->
   <link name="back">
@@ -265,7 +265,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/Back.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="black"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="-0.16 0 0.006"/>
@@ -281,7 +281,7 @@
     </inertial>
   </link>
   <gazebo reference="back">
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <!-- m to mm -->
   <link name="front_bracket">
@@ -436,7 +436,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/LEFT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="Purple"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="-0.247 -0.068 0.18"/>
@@ -459,7 +459,7 @@
     <mu2>0.8</mu2>
     <maxVel>0.0</maxVel>
     <minDepth>0.001</minDepth>
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <joint name="front_left_leg_foot" type="fixed">
     <origin rpy="0 0 0" xyz="0 0 -0.1265"/>
@@ -568,7 +568,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/LEFT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="Purple"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="-0.247 -0.068 0.18"/>
@@ -591,7 +591,7 @@
     <mu2>0.8</mu2>
     <maxVel>0.0</maxVel>
     <minDepth>0.001</minDepth>
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <joint name="back_left_leg_foot" type="fixed">
     <origin rpy="0 0 0" xyz="0 0 -0.1265"/>
@@ -700,7 +700,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/RIGHT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="Purple"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="-0.247 0.138 0.18"/>
@@ -723,7 +723,7 @@
     <mu2>0.8</mu2>
     <maxVel>0.0</maxVel>
     <minDepth>0.001</minDepth>
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <joint name="front_right_leg_foot" type="fixed">
     <origin rpy="0 0 0" xyz="0 0 -0.1265"/>
@@ -832,7 +832,7 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/RIGHT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <material name="orange"/>
+      <material name="Purple"/>
     </visual>
     <collision>
       <origin rpy="0 0 1.57079632679" xyz="-0.247 0.138 0.18"/>
@@ -855,7 +855,7 @@
     <mu2>0.8</mu2>
     <maxVel>0.0</maxVel>
     <minDepth>0.001</minDepth>
-    <material>Gazebo/Orange</material>
+    <material>Gazebo/Purple</material>
   </gazebo>
   <joint name="back_right_leg_foot" type="fixed">
     <origin rpy="0 0 0" xyz="0 0 -0.1265"/>

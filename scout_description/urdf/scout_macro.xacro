@@ -1,8 +1,8 @@
 <?xml version="1.0" ?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <material name="orange">
-    <color rgba="1.0 0.5 0.0 1"/>
+  <material name="Purple">
+    <color rgba="0.7 0.4 1.0 1"/>
   </material>
   <material name="black">
     <color rgba="0.1 0.1 0.1 1"/>
@@ -57,8 +57,11 @@
         <xacro:if value="${matname == 'black'}">
           <material>Gazebo/Black</material>
         </xacro:if>
-        <xacro:if value="${matname == 'orange'}">
-          <material>Gazebo/Orange</material>
+        <xacro:if value="${matname == 'Purple'}">
+        <material>
+          <ambient>0.7 0.4 1.0 1</ambient>
+          <diffuse>0.7 0.4 1.0 1</diffuse>
+        </material>
         </xacro:if>
     </gazebo>
   </xacro:macro>
@@ -95,7 +98,10 @@
       <mu2>0.8</mu2>
       <maxVel>0.0</maxVel>
       <minDepth>0.001</minDepth>
-      <material>Gazebo/Orange</material>
+      <material>
+        <ambient>0.7 0.4 1.0 1</ambient>
+        <diffuse>0.7 0.4 1.0 1</diffuse>
+      </material>
     </gazebo>
   </xacro:macro>
 

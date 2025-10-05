@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 # https://www.researchgate.net/publication/320307716_Inverse_Kinematic_Analysis_Of_A_Quadruped_Robot
 import numpy as np
+from enum import IntEnum
+
+
+class LegType(IntEnum):
+    RIGHT = 0
+    LEFT = 1
 
 
 class LegIK:
     def __init__(
         self,
-        legtype="RIGHT",
+        legtype=LegType.RIGHT,
         shoulder_length=0.04,
         elbow_length=0.1,
         wrist_length=0.125,
@@ -55,7 +61,7 @@ class LegIK:
         y = xyz_coord[1]
         z = xyz_coord[2]
         D = self.get_domain(x, y, z)
-        if self.legtype == "RIGHT":
+        if self.legtype == LegType.RIGHT:
             return self.RightIK(x, y, z, D)
         else:
             return self.LeftIK(x, y, z, D)
@@ -93,7 +99,7 @@ class LegIK:
         wrist_angle = np.arctan2(-np.sqrt(1 - D**2), D)
         sqrt_component = y**2 + (-z) ** 2 - self.shoulder_length**2
         if sqrt_component < 0.0:
-            print("NEGATIVE SQRT")
+            # print("NEGATIVE SQRT")
             sqrt_component = 0.0
         shoulder_angle = -np.arctan2(z, y) - np.arctan2(
             np.sqrt(sqrt_component), self.shoulder_length

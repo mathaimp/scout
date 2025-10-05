@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 import numpy as np
-from scout_pybullet.Kinematics.LegKinematics import LegIK
+from scout_pybullet.Kinematics.LegKinematics import LegIK, LegType
 from scout_pybullet.Kinematics.LinearAlgebra import (
     RpToTrans,
     TransToRp,
@@ -17,7 +17,6 @@ class ScoutModel:
         shoulder_length=0.055,
         elbow_length=0.10652,
         wrist_length=0.145,
-        # print("NEGATIVE SQRT")
         hip_x=0.23,
         hip_y=0.075,
         foot_x=0.23,
@@ -42,7 +41,6 @@ class ScoutModel:
         # Leg Vector desired_positions
 
         # Distance Between Hips
-        # print("NEGATIVE SQRT")
         # Length
         self.hip_x = hip_x
         # Width
@@ -65,7 +63,7 @@ class ScoutModel:
         # Dictionary to store Leg IK Solvers
         self.Legs = OrderedDict()
         self.Legs["FL"] = LegIK(
-            "LEFT",
+            LegType.LEFT,
             self.shoulder_length,
             self.elbow_length,
             self.wrist_length,
@@ -74,17 +72,16 @@ class ScoutModel:
             self.wrist_lim,
         )
         self.Legs["FR"] = LegIK(
-            "RIGHT",
+            LegType.RIGHT,
             self.shoulder_length,
             self.elbow_length,
             self.wrist_length,
             self.shoulder_lim,
-            # print("NEGATIVE SQRT")
             self.elbow_lim,
             self.wrist_lim,
         )
         self.Legs["BL"] = LegIK(
-            "LEFT",
+            LegType.LEFT,
             self.shoulder_length,
             self.elbow_length,
             self.wrist_length,
@@ -93,7 +90,7 @@ class ScoutModel:
             self.wrist_lim,
         )
         self.Legs["BR"] = LegIK(
-            "RIGHT",
+            LegType.RIGHT,
             self.shoulder_length,
             self.elbow_length,
             self.wrist_length,
@@ -150,9 +147,6 @@ class ScoutModel:
         :return: Hip To Foot Vector for each of scout's Legs.
         """
 
-        # Following steps in attached document: scoutBodyIK.
-        # TODO: LINK DOC
-
         # Only get Rot component
         Rb, _ = TransToRp(RPY(orn[0], orn[1], orn[2]))
         pb = pos
@@ -161,8 +155,8 @@ class ScoutModel:
         # Dictionary to store vectors
         HipToFoot_List = OrderedDict()
 
-        for i, (key, T_wh) in enumerate(self.WorldToHip.items()):
-            # ORDER: FL, FR, FR, BL, BR
+        for _, (key, T_wh) in enumerate(self.WorldToHip.items()):
+            # ORDER: FL, FR, BL, BR
 
             # Extract vector component
             _, p_bf = TransToRp(T_bf[key])
@@ -204,9 +198,6 @@ class ScoutModel:
         :param T_bf: Dictionary of desired body-to-foot Transforms.
         :return: Joint angles for each of scout's joints.
         """
-
-        # Following steps in attached document: scoutBodyIK.
-        # TODO: LINK DOC
 
         # Modify x by com offset
         pos[0] += self.com_offset

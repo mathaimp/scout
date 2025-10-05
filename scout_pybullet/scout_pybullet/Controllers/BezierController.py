@@ -1,8 +1,9 @@
-""" Open Loop Controller for Scout. Takes GUI params or uses default
-"""
+"""RL Loop Controller for Scout. Takes GUI params or uses default"""
+
 import numpy as np
 from random import shuffle
 import copy
+
 # Ensuring totally random seed every step!
 np.random.seed()
 
@@ -15,20 +16,22 @@ FWD = 0
 ALL = 1
 
 
-class BezierStepper():
-    def __init__(self,
-                 pos=np.array([0.0, 0.0, 0.0]),
-                 orn=np.array([0.0, 0.0, 0.0]),
-                 StepLength=0.04,
-                 LateralFraction=0.0,
-                 YawRate=0.0,
-                 StepVelocity=0.001,
-                 ClearanceHeight=0.045,
-                 PenetrationDepth=0.003,
-                 episode_length=5000,
-                 dt=0.01,
-                 num_shuffles=2,
-                 mode=FWD):
+class BezierStepper:
+    def __init__(
+        self,
+        pos=np.array([0.0, 0.0, 0.0]),
+        orn=np.array([0.0, 0.0, 0.0]),
+        StepLength=0.04,
+        LateralFraction=0.0,
+        YawRate=0.0,
+        StepVelocity=0.001,
+        ClearanceHeight=0.045,
+        PenetrationDepth=0.003,
+        episode_length=5000,
+        dt=0.01,
+        num_shuffles=2,
+        mode=FWD,
+    ):
         self.pos = pos
         self.orn = orn
         self.desired_StepLength = StepLength
@@ -41,7 +44,7 @@ class BezierStepper():
         self.StepVelocity = StepVelocity
         self.StepVelocity_LIMITS = [0.1, 1.5]
         self.ClearanceHeight = ClearanceHeight
-        self.ClearanceHeight_LIMITS = [0.0, 0.04] ## Lim < def. clearance height???
+        self.ClearanceHeight_LIMITS = [0.0, 0.04]  ## Lim < def. clearance height???
         self.PenetrationDepth = PenetrationDepth
         self.PenetrationDepth_LIMITS = [0.0, 0.02]
 
@@ -146,22 +149,30 @@ class BezierStepper():
 
     def return_bezier_params(self):
         # First, Clip Everything
-        self.StepLength = np.clip(self.StepLength, self.StepLength_LIMITS[0],
-                                  self.StepLength_LIMITS[1])
-        self.StepVelocity = np.clip(self.StepVelocity,
-                                    self.StepVelocity_LIMITS[0],
-                                    self.StepVelocity_LIMITS[1])
-        self.LateralFraction = np.clip(self.LateralFraction,
-                                       self.LateralFraction_LIMITS[0],
-                                       self.LateralFraction_LIMITS[1])
-        self.YawRate = np.clip(self.YawRate, self.YawRate_LIMITS[0],
-                               self.YawRate_LIMITS[1])
-        self.ClearanceHeight = np.clip(self.ClearanceHeight,
-                                       self.ClearanceHeight_LIMITS[0],
-                                       self.ClearanceHeight_LIMITS[1])
-        self.PenetrationDepth = np.clip(self.PenetrationDepth,
-                                        self.PenetrationDepth_LIMITS[0],
-                                        self.PenetrationDepth_LIMITS[1])
+        self.StepLength = np.clip(
+            self.StepLength, self.StepLength_LIMITS[0], self.StepLength_LIMITS[1]
+        )
+        self.StepVelocity = np.clip(
+            self.StepVelocity, self.StepVelocity_LIMITS[0], self.StepVelocity_LIMITS[1]
+        )
+        self.LateralFraction = np.clip(
+            self.LateralFraction,
+            self.LateralFraction_LIMITS[0],
+            self.LateralFraction_LIMITS[1],
+        )
+        self.YawRate = np.clip(
+            self.YawRate, self.YawRate_LIMITS[0], self.YawRate_LIMITS[1]
+        )
+        self.ClearanceHeight = np.clip(
+            self.ClearanceHeight,
+            self.ClearanceHeight_LIMITS[0],
+            self.ClearanceHeight_LIMITS[1],
+        )
+        self.PenetrationDepth = np.clip(
+            self.PenetrationDepth,
+            self.PenetrationDepth_LIMITS[0],
+            self.PenetrationDepth_LIMITS[1],
+        )
         # Then, return
         # FIRST COPY TO AVOID OVERWRITING
         pos = copy.deepcopy(self.pos)
@@ -173,24 +184,37 @@ class BezierStepper():
         ClearanceHeight = copy.deepcopy(self.ClearanceHeight)
         PenetrationDepth = copy.deepcopy(self.PenetrationDepth)
 
-        return pos, orn, StepLength, LateralFraction,\
-            YawRate, StepVelocity,\
-            ClearanceHeight, PenetrationDepth
+        return (
+            pos,
+            orn,
+            StepLength,
+            LateralFraction,
+            YawRate,
+            StepVelocity,
+            ClearanceHeight,
+            PenetrationDepth,
+        )
 
     def FB(self):
         """
         Here, we can modulate StepLength and StepVelocity
         """
         # The maximum update amount for these element
-        StepLength_DELTA = self.dt * (self.StepLength_LIMITS[1] -
-                                      self.StepLength_LIMITS[0]) / (6.0)
-        StepVelocity_DELTA = self.dt * (self.StepVelocity_LIMITS[1] -
-                                        self.StepVelocity_LIMITS[0]) / (2.0)
+        StepLength_DELTA = (
+            self.dt * (self.StepLength_LIMITS[1] - self.StepLength_LIMITS[0]) / (6.0)
+        )
+        StepVelocity_DELTA = (
+            self.dt
+            * (self.StepVelocity_LIMITS[1] - self.StepVelocity_LIMITS[0])
+            / (2.0)
+        )
 
         # Add either positive or negative or zero delta for each
         # NOTE: 'High' is open bracket ) so the max is 1
         if self.StepLength < -self.StepLength_LIMITS[0] / 2.0:
-            StepLength_DIRECTION = np.random.randint(-1, 3, 1)[0]
+            StepLength_DIRECTION = np.random.randint(-1, 3, 1)[
+                0
+            ]  # Asymetric so that it is baised to positive vals, and can recover faster from extreme -ve vals
         elif self.StepLength > self.StepLength_LIMITS[1] / 2.0:
             StepLength_DIRECTION = np.random.randint(-2, 2, 1)[0]
         else:
@@ -199,21 +223,24 @@ class BezierStepper():
 
         # Now, modify modifiable params AND CLIP
         self.StepLength += StepLength_DIRECTION * StepLength_DELTA
-        self.StepLength = np.clip(self.StepLength, self.StepLength_LIMITS[0],
-                                  self.StepLength_LIMITS[1])
+        self.StepLength = np.clip(
+            self.StepLength, self.StepLength_LIMITS[0], self.StepLength_LIMITS[1]
+        )
         self.StepVelocity += StepVelocity_DIRECTION * StepVelocity_DELTA
-        self.StepVelocity = np.clip(self.StepVelocity,
-                                    self.StepVelocity_LIMITS[0],
-                                    self.StepVelocity_LIMITS[1])
+        self.StepVelocity = np.clip(
+            self.StepVelocity, self.StepVelocity_LIMITS[0], self.StepVelocity_LIMITS[1]
+        )
 
     def LAT(self):
         """
         Here, we can modulate StepLength and LateralFraction
         """
         # The maximum update amount for these element
-        LateralFraction_DELTA = self.dt * (self.LateralFraction_LIMITS[1] -
-                                           self.LateralFraction_LIMITS[0]) / (
-                                               2.0)
+        LateralFraction_DELTA = (
+            self.dt
+            * (self.LateralFraction_LIMITS[1] - self.LateralFraction_LIMITS[0])
+            / (2.0)
+        )
 
         # Add either positive or negative or zero delta for each
         # NOTE: 'High' is open bracket ) so the max is 1
@@ -221,9 +248,11 @@ class BezierStepper():
 
         # Now, modify modifiable params AND CLIP
         self.LateralFraction += LateralFraction_DIRECTION * LateralFraction_DELTA
-        self.LateralFraction = np.clip(self.LateralFraction,
-                                       self.LateralFraction_LIMITS[0],
-                                       self.LateralFraction_LIMITS[1])
+        self.LateralFraction = np.clip(
+            self.LateralFraction,
+            self.LateralFraction_LIMITS[0],
+            self.LateralFraction_LIMITS[1],
+        )
 
     def ROT(self):
         """
@@ -231,8 +260,7 @@ class BezierStepper():
         """
         # The maximum update amount for these element
         # no dt since YawRate is already mult by dt
-        YawRate_DELTA = (self.YawRate_LIMITS[1] -
-                         self.YawRate_LIMITS[0]) / (2.0)
+        YawRate_DELTA = (self.YawRate_LIMITS[1] - self.YawRate_LIMITS[0]) / (2.0)
 
         # Add either positive or negative or zero delta for each
         # NOTE: 'High' is open bracket ) so the max is 1
@@ -240,8 +268,9 @@ class BezierStepper():
 
         # Now, modify modifiable params AND CLIP
         self.YawRate += YawRate_DIRECTION * YawRate_DELTA
-        self.YawRate = np.clip(self.YawRate, self.YawRate_LIMITS[0],
-                               self.YawRate_LIMITS[1])
+        self.YawRate = np.clip(
+            self.YawRate, self.YawRate_LIMITS[0], self.YawRate_LIMITS[1]
+        )
 
     def COMBI(self):
         """

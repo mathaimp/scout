@@ -28,4 +28,4 @@ ros2 launch scout_gazebo gazebo.launch.py
 1. Finish RL gait pipeline for pybullet
 2. Add noise to sensors (Low priority)
 3. Fix extra sensors (Low priority)
-4. Add noise stdenv in a way that makes sense to us.
+4. Add noise stdenv in a way that makes sense to us. (Important to test)

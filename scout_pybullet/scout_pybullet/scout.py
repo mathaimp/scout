@@ -11,6 +11,7 @@ Example: minitaur.py
 https://github.com/bulletphysics/bullet3/blob/master/examples/pybullet/gym/pybullet_envs/bullet/minitaur.py
 """
 
+import collections
 import copy
 import math
 import re
@@ -64,6 +65,7 @@ FOOT_NAMES = [
 _CHASSIS_NAME_PATTERN = re.compile(r"chassis\D*")
 _MOTOR_NAME_PATTERN = re.compile(r"motor\D*")
 _FOOT_NAME_PATTERN = re.compile(r"foot\D*")
+SENSOR_NOISE_STDDEV = (0.0, 0.0, 0.0, 0.0, 0.0)
 TWO_PI = 2 * math.pi
 
 
@@ -116,6 +118,8 @@ class Scout(object):
         time_step=0.01,
         action_repeat=1,
         self_collision_enabled=False,
+        control_latency=0.0,
+        observation_noise_stdev=SENSOR_NOISE_STDDEV,
         on_rack=False,
         pose_id="stand",
         np_random=np.random,
@@ -130,15 +134,6 @@ class Scout(object):
           time_step: The time step of the simulation.
           action_repeat: The number of ApplyAction() for each control step.
           self_collision_enabled: Whether to enable self collision.
-          motor_velocity_limit: The upper limit of the motor velocity.
-          pd_control_enabled: Whether to use PD control for the motors.
-          accurate_motor_model_enabled: Whether to use the accurate DC motor model.
-          remove_default_joint_damping: Whether to remove the default joint damping.
-          motor_kp: proportional gain for the accurate motor model.
-          motor_kd: derivative gain for the accurate motor model.
-          pd_latency: The latency of the observations (in seconds) used to calculate
-            PD control. On the real hardware, it is the latency between the
-            microcontroller and the motor controller.
           control_latency: The latency of the observations (in second) used to
             calculate action. On the real hardware, it is the latency from the motor
             controller, the microcontroller to the host (Nvidia TX2).
@@ -146,12 +141,6 @@ class Scout(object):
             for the sensor. It should be an array for separate sensors in the
             following order [motor_angle, motor_velocity, motor_torque,
             base_roll_pitch_yaw, base_angular_velocity]
-          torque_control_enabled: Whether to use the torque control, if set to
-            False, pose control will be used.
-          motor_overheat_protection: Whether to shutdown the motor that has exerted
-            large torque (OVERHEAT_SHUTDOWN_TORQUE) for an extended amount of time
-            (OVERHEAT_SHUTDOWN_TIME). See ApplyAction() in spot.py for more
-            details.
           on_rack: Whether to place the robot on a rack. This is only used to debug
             the walking gait. In this mode, the robot's base is hanged midair so
             that its walking gait is clearer to visualize.
@@ -180,6 +169,9 @@ class Scout(object):
         self._urdf_root = urdf_root
         self._self_collision_enabled = self_collision_enabled
         self._motor_direction = np.ones(self.num_motors)
+        self._control_latency = control_latency
+        self._observation_noise_stdev = observation_noise_stdev
+        self._observation_history = collections.deque(maxlen=100)
         self._control_observation = []
         self._chassis_link_ids = [-1]
         self._leg_link_ids = []
@@ -299,11 +291,9 @@ class Scout(object):
         reload_urdf: Whether to reload the urdf file. If not, Reset() just place
         the spot back to its starting position.
         default_motor_angles: The default motor angles. If it is None, spot
-        will hold a default pose for 100 steps. In
-        torque control mode, the phase of holding the default pose is skipped.
+        will hold a default pose for 100 steps.
         reset_time: The duration (in seconds) to hold the default motor angles. If
-        reset_time <= 0 or in torque control mode, the phase of holding the
-        default pose is skipped.
+        reset_time <= 0, the phase of holding the default pose is skipped.
         """
         if self._on_rack:
             init_position = INIT_RACK_POSITION
@@ -342,21 +332,22 @@ class Scout(object):
             self._pybullet_client.resetBaseVelocity(
                 self.quadruped, [0, 0, 0], [0, 0, 0]
             )
-            # self._pybullet_client.changeDynamics(self.quadruped, -1, lateralFriction=0.8)
             self.ResetPose()
-        self._overheat_counter = np.zeros(self.num_motors)
-        self._motor_enabled_list = [True] * self.num_motors
         self._step_counter = 0
 
         # Perform reset motion within reset_duration if in position control mode.
         if reset_time > 0.0 and default_motor_angles is not None:
+            self.RealisticObservation()
             for _ in range(100):
                 self.ApplyAction(self.initial_pose)
                 self._pybullet_client.stepSimulation()
+                self.RealisticObservation()
             num_steps_to_reset = int(reset_time / self.time_step)
             for _ in range(num_steps_to_reset):
                 self.ApplyAction(default_motor_angles)
                 self._pybullet_client.stepSimulation()
+                self.RealisticObservation()
+            self.RealisticObservation()
 
         # Set Foot Friction
         self.SetFootFriction()
@@ -370,11 +361,7 @@ class Scout(object):
         )
 
     def ResetPose(self):
-        """Reset the pose of the spot.
-
-        Args:
-          add_constraint: Whether to add a constraint at the joints of two feet.
-        """
+        """Reset the pose of the spot."""
         for i in range(self.num_legs):
             self._ResetPoseForLeg(i)
 
@@ -384,7 +371,6 @@ class Scout(object):
         Args:
           leg_id: It should be 0, 1, 2, or 3, which represents the leg at
             front_left, back_left, front_right and back_right.
-          add_constraint: Whether to add a constraint at the joints of two feet.
         """
         leg_position = LEG_POSITION[leg_id]
         self._pybullet_client.resetJointState(
@@ -570,12 +556,7 @@ class Scout(object):
         return joint_angles
 
     def ApplyAction(self, motor_commands):
-        """Set the desired motor angles to the motors of the minitaur.
-        The desired motor angles are clipped based on the maximum allowed velocity.
-        If the pd_control_enabled is True, a torque is calculated according to
-        the difference between current and desired joint angle, as well as the joint
-        velocity. This torque is exerted to the motor. For more information about
-        PD control, please refer to: https://en.wikipedia.org/wiki/PID_controller.
+        """Set the desired motor angles to the motors of the robot.
         Args:
           motor_commands: The eight desired motor angles.
         # NOTE motor vel is set to np.inf anyway, no point using velocity limits,
@@ -590,6 +571,13 @@ class Scout(object):
             self._motor_id_list, motor_commands_with_direction
         ):
             self._SetDesiredMotorAngleById(motor_id, motor_command_with_direction)
+
+    def Step(self, action):
+        for _ in range(self._action_repeat):
+            self.ApplyAction(action)
+            self._pybullet_client.stepSimulation()
+            self.RealisticObservation()
+            self._step_counter += 1
 
     def GetMotorAngles(self):
         """Gets the eight motor angles at the current moment, mapped to [-pi, pi].
@@ -637,6 +625,48 @@ class Scout(object):
             self._pybullet_client.changeDynamics(
                 self.quadruped, link_id, lateralFriction=foot_friction
             )
+
+    def RealisticObservation(self):
+        """Receive the observation from sensors.
+
+        This function is called once per step. The observations are only updated
+        when this function is called.
+        """
+        self._observation_history.appendleft(self.GetObservation())
+        self._control_observation = self._GetDelayedObservation(self._control_latency)
+        self._control_observation = self._AddSensorNoise(
+            self._control_observation, self._observation_noise_stdev
+        )
+        return self._control_observation
+
+    def _GetDelayedObservation(self, latency):
+        """Get observation that is delayed by the amount specified in latency.
+
+        Args:
+          latency: The latency (in seconds) of the delayed observation.
+        Returns:
+          observation: The observation which was actually latency seconds ago.
+        """
+        if latency <= 0 or len(self._observation_history) == 1:
+            observation = self._observation_history[0]
+        else:
+            n_steps_ago = int(latency / self.time_step)
+            if n_steps_ago + 1 >= len(self._observation_history):
+                return self._observation_history[-1]
+            remaining_latency = latency - n_steps_ago * self.time_step
+            blend_alpha = remaining_latency / self.time_step
+            observation = (1.0 - blend_alpha) * np.array(
+                self._observation_history[n_steps_ago]
+            ) + blend_alpha * np.array(self._observation_history[n_steps_ago + 1])
+        return observation
+
+    def _AddSensorNoise(self, observation, noise_stdev):
+        if self._observation_noise_stdev > 0:
+            observation += (
+                self.np_random.normal(scale=noise_stdev, size=observation.shape)
+                * self.GetObservationUpperBound()
+            )
+        return observation
 
     def SetTimeSteps(self, action_repeat, simulation_step):
         """Set the time steps of the control and simulation.

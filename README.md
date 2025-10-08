@@ -29,3 +29,5 @@ ros2 launch scout_gazebo gazebo.launch.py
 2. Add noise to sensors (Low priority)
 3. Fix extra sensors (Low priority)
 4. Add noise stdenv in a way that makes sense to us. (Important to test)
+5. Test and remove unneeded funcs in scout_gym_env.py
+6. Better vel constraints to motors, possible forward reward cap

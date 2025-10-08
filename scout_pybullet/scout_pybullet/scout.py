@@ -122,7 +122,7 @@ class Scout(object):
         observation_noise_stdev=SENSOR_NOISE_STDDEV,
         on_rack=False,
         pose_id="stand",
-        np_random=np.random,
+        np_random=np.random.default_rng(),  # Gymnasium uses a Generator
         contacts=True,
     ):
         """Constructs a Scout robot model and reset it to the initial states.
@@ -160,6 +160,7 @@ class Scout(object):
         # used to calculate acceleration
         self.init_leg = INIT_LEG_POS
         self.init_foot = INIT_FOOT_POS
+        self.prev_ang_twist = np.array([0, 0, 0])
         self.prev_lin_twist = np.array([0, 0, 0])
         self.prev_lin_acc = np.array([0, 0, 0])
         self.num_motors = 12
@@ -486,6 +487,7 @@ class Scout(object):
             lin_acc = self.prev_lin_acc
         self.prev_lin_acc = lin_acc
         self.prev_lin_twist = lin_twist
+        self.prev_ang_twist = ang_twist
 
         # Get Contacts
         CONTACT = list(self._pybullet_client.getContactPoints(self.quadruped))
@@ -591,6 +593,32 @@ class Scout(object):
         ]
         motor_angles = np.multiply(motor_angles, self._motor_direction)
         return MapToMinusPiToPi(motor_angles)
+
+    def GetMotorVelocities(self):
+        """Get the velocity of all eight motors.
+
+        Returns:
+          Velocities of all eight motors.
+        """
+        motor_velocities = [
+            self._pybullet_client.getJointState(self.quadruped, motor_id)[1]
+            for motor_id in self._motor_id_list
+        ]
+        motor_velocities = np.multiply(motor_velocities, self._motor_direction)
+        return motor_velocities
+
+    def GetMotorTorques(self):
+        """Get the amount of torque the motors are exerting.
+
+        Returns:
+          Motor torques of all eight motors.
+        """
+        motor_torques = [
+            self._pybullet_client.getJointState(self.quadruped, motor_id)[3]
+            for motor_id in self._motor_id_list
+        ]
+        motor_torques = np.multiply(motor_torques, self._motor_direction)
+        return motor_torques
 
     def SetLegMasses(self, leg_masses):
         """Set the mass of the legs.

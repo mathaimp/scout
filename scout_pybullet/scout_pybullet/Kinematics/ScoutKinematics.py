@@ -2,7 +2,7 @@
 
 import numpy as np
 from scout_pybullet.Kinematics.LegKinematics import LegIK, LegType
-from scout_pybullet.Kinematics.LinearAlgebra import (
+from scout_pybullet.Kinematics.LieAlgebra import (
     RpToTrans,
     TransToRp,
     TransInv,

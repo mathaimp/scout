@@ -54,6 +54,7 @@ class scoutBezierEnv(scoutGymEnv):
         action_repeat=1,
         control_time_step=None,
         env_randomizer=ScoutEnvRandomizer(),
+        max_episode_steps=1000,
         forward_reward_cap=float("inf"),
         reflection=True,
         log_path=None,
@@ -87,6 +88,7 @@ class scoutBezierEnv(scoutGymEnv):
             action_repeat=action_repeat,
             control_time_step=control_time_step,
             env_randomizer=env_randomizer,
+            max_episode_steps=max_episode_steps,
             forward_reward_cap=forward_reward_cap,
             reflection=reflection,
             log_path=log_path,
@@ -158,12 +160,13 @@ class scoutBezierEnv(scoutGymEnv):
         reward = self._reward()
         terminated = self._termination()
         self._env_step_counter += 1
+        truncated = self._env_step_counter > self._max_episode_steps
 
         # DRAW FOOT PATH
         if self.draw_foot_path:
             self.DrawFootPath()
 
-        return np.array(self._get_observation()), reward, terminated, False, {}
+        return np.array(self._get_observation()), reward, terminated, truncated, {}
 
     def return_state(self):
         return np.array(self._get_observation())

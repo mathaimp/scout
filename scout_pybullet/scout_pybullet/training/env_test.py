@@ -92,6 +92,7 @@ def main():
         height_field=height_field,
         draw_foot_path=draw_foot_path,
         env_randomizer=env_randomizer,
+        max_episode_steps=int(max_timesteps),
     )
 
     # Set seeds
@@ -124,10 +125,10 @@ def main():
     FL_Elbow = []
 
     yaw = 0.0
+    truncated = False
 
     print("STARTED SPOT TEST ENV")
-    t = 0
-    while t < (int(max_timesteps)):
+    while not truncated:
         bz_step.ramp_up()
 
         (
@@ -205,7 +206,6 @@ def main():
             if ARGS.AutoReset:
                 env.reset()
 
-        t += 1
     env.close()
     print(joint_angles)
 

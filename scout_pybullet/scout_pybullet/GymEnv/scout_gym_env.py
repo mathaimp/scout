@@ -87,6 +87,7 @@ class scoutGymEnv(gym.Env):
         action_repeat=1,
         control_time_step=None,
         env_randomizer=ScoutEnvRandomizer(),
+        max_episode_steps=1000,
         forward_reward_cap=float("inf"),
         reflection=True,
         log_path=None,
@@ -127,6 +128,7 @@ class scoutGymEnv(gym.Env):
           env_randomizer: An instance (or a list) of EnvRandomizer(s). An
             EnvRandomizer may randomize the physical property of scout, change
               the terrrain during reset(), or add perturbation forces during step().
+          max_episode_steps: Max step length of episode
           forward_reward_cap: The maximum value that forward reward is capped at.
             Disabled (Inf) by default.
           log_path: The path to write out logs. For the details of logging, refer to
@@ -183,6 +185,7 @@ class scoutGymEnv(gym.Env):
             shake_weight,
         ]
         self._env_step_counter = 0
+        self._max_episode_steps = max_episode_steps
         self._num_steps_to_log = num_steps_to_log
         self._is_render = render
         self._last_base_position = [0, 0, 0]
@@ -371,12 +374,13 @@ class scoutGymEnv(gym.Env):
         reward = self._reward()
         terminated = self._termination()
         self._env_step_counter += 1
+        truncated = self._env_step_counter > self._max_episode_steps
 
         # DRAW FOOT PATH
         if self.draw_foot_path:
             self.DrawFootPath()
         # Truncation is always False
-        return np.array(self._get_observation()), reward, terminated, False, {}
+        return np.array(self._get_observation()), reward, terminated, truncated, {}
 
     def render(self):
         if self.render_mode != "rgb_array":

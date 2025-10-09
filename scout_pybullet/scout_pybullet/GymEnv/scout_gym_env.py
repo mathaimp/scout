@@ -21,10 +21,10 @@ from gymnasium import spaces
 from scout_pybullet import scout
 import pybullet_utils.bullet_client as bullet_client
 from gymnasium.envs.registration import register
-from scout_pybullet.GymEnv.heightfield import HeightField
+from scout_pybullet.GymEnv.helpers.heightfield import HeightField
 from scout_pybullet.Controllers.BezierController import BezierStepper
 import scout_pybullet.Kinematics.LieAlgebra as LA
-from scout_pybullet.GymEnv.scout_env_randomizer import ScoutEnvRandomizer
+from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomizer
 from ament_index_python.packages import get_package_share_directory
 
 
@@ -87,6 +87,7 @@ class scoutGymEnv(gym.Env):
         action_repeat=1,
         control_time_step=None,
         env_randomizer=ScoutEnvRandomizer(),
+        forward_reward_cap=float("inf"),
         reflection=True,
         log_path=None,
         desired_velocity=0.5,
@@ -126,6 +127,8 @@ class scoutGymEnv(gym.Env):
           env_randomizer: An instance (or a list) of EnvRandomizer(s). An
             EnvRandomizer may randomize the physical property of scout, change
               the terrrain during reset(), or add perturbation forces during step().
+          forward_reward_cap: The maximum value that forward reward is capped at.
+            Disabled (Inf) by default.
           log_path: The path to write out logs. For the details of logging, refer to
             scout_logging.proto.
         Raises:
@@ -198,6 +201,7 @@ class scoutGymEnv(gym.Env):
         self._cam_dist = 1.0
         self._cam_yaw = 0
         self._cam_pitch = -30
+        self._forward_reward_cap = forward_reward_cap  # Currently Unused
         self._hard_reset = True
         self._last_frame_time = 0.0
         self._control_latency = control_latency

@@ -227,8 +227,12 @@ class scoutGymEnv(gym.Env):
         observation_low = self.scout.GetObservationLowerBound() - OBSERVATION_EPS
         action_dim = NUM_MOTORS
         action_high = np.array([self._action_bound] * action_dim)
-        self.action_space = spaces.Box(-action_high, action_high)
-        self.observation_space = spaces.Box(observation_low, observation_high)
+        self.action_space = spaces.Box(
+            np.float32(-action_high), np.float32(action_high)
+        )
+        self.observation_space = spaces.Box(
+            np.float32(observation_low), np.float32(observation_high)
+        )
         self.viewer = None
         self._hard_reset = hard_reset  # This assignment need to be after reset()
         self.goal_reached = False

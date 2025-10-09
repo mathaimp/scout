@@ -1,20 +1,13 @@
 """This file implements the gym environment of Scout with Bezier Curve."""
 
-import math
 import time
-import gymnasium as gym
 import numpy as np
-import pybullet
-import pybullet_data
 from gymnasium import spaces
-from gymnasium.utils import seeding
 from scout_pybullet import scout
-import pybullet_utils.bullet_client as bullet_client
 from gymnasium.envs.registration import register
-from scout_pybullet.Controllers.BezierController import BezierStepper
 from scout_pybullet.GymEnv.scout_gym_env import scoutGymEnv
-import scout_pybullet.Kinematics.LieAlgebra as LA
 from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomizer
+from ament_index_python.packages import get_package_share_directory
 
 SENSOR_NOISE_STDDEV = scout.SENSOR_NOISE_STDDEV
 
@@ -48,7 +41,7 @@ class scoutBezierEnv(scoutGymEnv):
         drift_weight=0.0,
         rp_weight=10.0,
         rate_weight=0.03,
-        urdf_root=pybullet_data.getDataPath(),
+        urdf_root=get_package_share_directory("scout_description"),
         urdf_version=None,
         distance_limit=float("inf"),
         observation_noise_stdev=SENSOR_NOISE_STDDEV,
@@ -108,7 +101,9 @@ class scoutBezierEnv(scoutGymEnv):
 
         # Residuals + Clearance Height + Penetration Depth
         action_high = np.array([self._action_bound] * action_dim)
-        self.action_space = spaces.Box(-action_high, action_high)
+        self.action_space = spaces.Box(
+            np.float32(-action_high), np.float32(action_high)
+        )
         print("Action SPACE: {}".format(self.action_space))
 
         self.prev_pos = np.array([0.0, 0.0, 0.0])

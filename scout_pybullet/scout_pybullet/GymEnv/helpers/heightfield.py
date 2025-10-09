@@ -90,6 +90,8 @@ class HeightField:
                         2 * i + 1 + (2 * j + 1) * numHeightfieldRows
                     ] = height
 
+            textureId = env.pybullet_client.loadTexture("checker_blue.png")
+
             terrainShape = env.pybullet_client.createCollisionShape(
                 shapeType=env.pybullet_client.GEOM_HEIGHTFIELD,
                 meshScale=[0.07, 0.07, 1.6],
@@ -99,6 +101,13 @@ class HeightField:
                 numHeightfieldColumns=numHeightfieldColumns,
             )
             terrain = env.pybullet_client.createMultiBody(0, terrainShape)
+
+            env.pybullet_client.changeVisualShape(
+                terrain,  # bodyUniqueId
+                -1,  # linkIndex (-1 for base)
+                textureUniqueId=textureId,
+            )
+
             env.pybullet_client.resetBasePositionAndOrientation(
                 terrain, [0, 0, 0.0], [0, 0, 0, 1]
             )

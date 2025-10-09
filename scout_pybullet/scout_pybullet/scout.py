@@ -620,6 +620,10 @@ class Scout(object):
         motor_torques = np.multiply(motor_torques, self._motor_direction)
         return motor_torques
 
+    def GetLegMassesFromURDF(self):
+        """Get the mass of the legs from the URDF file."""
+        return self._leg_masses_urdf
+
     def SetLegMasses(self, leg_masses):
         """Set the mass of the legs.
         Args:
@@ -689,7 +693,7 @@ class Scout(object):
         return observation
 
     def _AddSensorNoise(self, observation, noise_stdev):
-        if self._observation_noise_stdev > 0:
+        if any(sigma > 0 for sigma in self._observation_noise_stdev):
             observation += (
                 self.np_random.normal(scale=noise_stdev, size=observation.shape)
                 * self.GetObservationUpperBound()

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import numpy as np
-import copy
 
 from scout_pybullet.GymEnv.scout_bezier_env import scoutBezierEnv
 from scout_pybullet.utils.gui import GUI
@@ -22,18 +21,18 @@ descr = "Scout Environment Tester (No Joystick)."
 parser = argparse.ArgumentParser(description=descr)
 parser.add_argument("-hf", "--HeightField", help="Use HeightField", action="store_true")
 parser.add_argument(
-    "-r", "--DebugRack", help="Put Spot on an Elevated Rack", action="store_true"
+    "-r", "--DebugRack", help="Put Scout on an Elevated Rack", action="store_true"
 )
 parser.add_argument(
-    "-p", "--DebugPath", help="Draw Spot's Foot Path", action="store_true"
+    "-p", "--DebugPath", help="Draw Scout's Foot Path", action="store_true"
 )
 parser.add_argument(
-    "-ay", "--AutoYaw", help="Automatically Adjust Spot's Yaw", action="store_true"
+    "-ay", "--AutoYaw", help="Automatically Adjust Scout's Yaw", action="store_true"
 )
 parser.add_argument(
     "-ar",
     "--AutoReset",
-    help="Automatically Reset Environment When Spot Falls",
+    help="Automatically Reset Environment When Scout Falls",
     action="store_true",
 )
 parser.add_argument(
@@ -48,7 +47,7 @@ ARGS = parser.parse_args()
 def main():
     """The main() function."""
 
-    print("STARTING SPOT TEST ENV")
+    print("STARTING SCOUT TEST ENV")
     seed = 0
     max_timesteps = 4e6
 
@@ -107,9 +106,8 @@ def main():
 
     g_u_i = GUI(env.scout.quadruped)
 
-    spot = ScoutModel()
-    T_bf0 = spot.WorldToFoot
-    T_bf = copy.deepcopy(T_bf0)
+    scout = ScoutModel()
+    T_bf = scout.WorldToFoot
 
     bzg = BezierGait(dt=env._time_step)
 
@@ -127,7 +125,7 @@ def main():
     yaw = 0.0
     truncated = False
 
-    print("STARTED SPOT TEST ENV")
+    print("STARTED SCOUT TEST ENV")
     while not truncated:
         bz_step.ramp_up()
 
@@ -182,13 +180,12 @@ def main():
             LateralFraction,
             YawRate,
             StepVelocity,
-            T_bf0,
             T_bf,
             ClearanceHeight,
             PenetrationDepth,
             contacts,
         )
-        joint_angles = spot.IK(orn, pos, T_bf)
+        joint_angles = scout.IK(orn, pos, T_bf)
 
         FL_Elbow.append(np.degrees(joint_angles[0][-1]))
 

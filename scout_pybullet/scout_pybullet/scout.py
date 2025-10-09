@@ -16,9 +16,12 @@ import copy
 import math
 import re
 import numpy as np
+from pybullet_utils.bullet_client import BulletClient
 from scout_pybullet.Kinematics.ScoutKinematics import ScoutModel
 from ament_index_python.packages import get_package_share_directory
 import os
+from numpy.typing import NDArray
+from typing import List, Optional, Tuple
 
 
 # INIT VALS
@@ -65,11 +68,11 @@ FOOT_NAMES = [
 _CHASSIS_NAME_PATTERN = re.compile(r"chassis\D*")
 _MOTOR_NAME_PATTERN = re.compile(r"motor\D*")
 _FOOT_NAME_PATTERN = re.compile(r"foot\D*")
-SENSOR_NOISE_STDDEV = (0.0, 0.0, 0.0, 0.0, 0.0)
+SENSOR_NOISE_STDDEV = np.array([0.0, 0.0, 0.0, 0.0, 0.0])
 TWO_PI = 2 * math.pi
 
 
-def MapToMinusPiToPi(angles):
+def MapToMinusPiToPi(angles: NDArray[np.float64]) -> NDArray[np.float64]:
     """Maps a list of angles to [-pi, pi].
 
     Args:
@@ -113,18 +116,18 @@ class Scout(object):
 
     def __init__(
         self,
-        pybullet_client,
-        urdf_root=get_package_share_directory("scout_description"),
-        time_step=0.01,
-        action_repeat=1,
-        self_collision_enabled=False,
-        control_latency=0.0,
-        observation_noise_stdev=SENSOR_NOISE_STDDEV,
-        on_rack=False,
-        pose_id="stand",
-        np_random=np.random.default_rng(),  # Gymnasium uses a Generator
-        contacts=True,
-    ):
+        pybullet_client: BulletClient,
+        urdf_root: str = get_package_share_directory("scout_description"),
+        time_step: float = 0.01,
+        action_repeat: int = 1,
+        self_collision_enabled: bool = False,
+        control_latency: float = 0.0,
+        observation_noise_stdev: NDArray[np.float64] = SENSOR_NOISE_STDDEV,
+        on_rack: bool = False,
+        pose_id: str = "stand",
+        np_random: np.random.Generator = np.random.default_rng(),  # Gymnasium uses a Generator
+        contacts: bool = True,
+    ) -> None:
         """Constructs a Scout robot model and reset it to the initial states.
 
         Args:
@@ -189,7 +192,7 @@ class Scout(object):
         self.init_position = INIT_POSITION
         self.initial_pose = self.INIT_POSES[pose_id]
 
-    def _RecordMassInfoFromURDF(self):
+    def _RecordMassInfoFromURDF(self) -> None:
         self._base_mass_urdf = []
         for chassis_id in self._chassis_link_ids:
             self._base_mass_urdf.append(
@@ -205,17 +208,17 @@ class Scout(object):
                 self._pybullet_client.getDynamicsInfo(self.quadruped, motor_id)[0]
             )
 
-    def GetBaseMassFromURDF(self):
+    def GetBaseMassFromURDF(self) -> List[float]:
         """Get the mass of the base from the URDF file."""
         return self._base_mass_urdf
 
-    def SetBaseMass(self, base_mass):
+    def SetBaseMass(self, base_mass: List[float]):
         for i in range(len(self._chassis_link_ids)):
             self._pybullet_client.changeDynamics(
                 self.quadruped, self._chassis_link_ids[i], mass=base_mass[i]
             )
 
-    def _RecordInertiaInfoFromURDF(self):
+    def _RecordInertiaInfoFromURDF(self) -> None:
         """Record the inertia of each body from URDF file."""
         self._link_urdf = []
         num_bodies = self._pybullet_client.getNumJoints(self.quadruped)
@@ -234,24 +237,24 @@ class Scout(object):
             [self._link_urdf[motor_id + 1] for motor_id in self._motor_link_ids]
         )
 
-    def _BuildJointNameToIdDict(self):
+    def _BuildJointNameToIdDict(self) -> None:
         num_joints = self._pybullet_client.getNumJoints(self.quadruped)
         self._joint_name_to_id = {}
         for i in range(num_joints):
             joint_info = self._pybullet_client.getJointInfo(self.quadruped, i)
             self._joint_name_to_id[joint_info[1].decode("UTF-8")] = joint_info[0]
 
-    def _BuildMotorIdList(self):
+    def _BuildMotorIdList(self) -> None:
         self._motor_id_list = [
             self._joint_name_to_id[motor_name] for motor_name in MOTOR_NAMES
         ]
 
-    def _BuildFootIdList(self):
+    def _BuildFootIdList(self) -> None:
         self._foot_id_list = [
             self._joint_name_to_id[foot_name] for foot_name in FOOT_NAMES
         ]
 
-    def _BuildUrdfIds(self):
+    def _BuildUrdfIds(self) -> None:
         """Build the link Ids from its name in the URDF file."""
         c = []
         m = []
@@ -285,13 +288,18 @@ class Scout(object):
         self._foot_link_ids.sort()
         self._leg_link_ids.sort()
 
-    def Reset(self, reload_urdf=True, default_motor_angles=None, reset_time=3.0):
-        """Reset the spot to its initial states.
+    def Reset(
+        self,
+        reload_urdf: bool = True,
+        default_motor_angles: Optional[NDArray[np.float64]] = None,
+        reset_time: float = 3.0,
+    ) -> None:
+        """Reset the scout to its initial states.
 
         Args:
         reload_urdf: Whether to reload the urdf file. If not, Reset() just place
-        the spot back to its starting position.
-        default_motor_angles: The default motor angles. If it is None, spot
+        the scout back to its starting position.
+        default_motor_angles: The default motor angles. If it is None, scout
         will hold a default pose for 100 steps.
         reset_time: The duration (in seconds) to hold the default motor angles. If
         reset_time <= 0, the phase of holding the default pose is skipped.
@@ -353,7 +361,7 @@ class Scout(object):
         # Set Foot Friction
         self.SetFootFriction()
 
-    def _SetDesiredMotorAngleById(self, motor_id, desired_angle):
+    def _SetDesiredMotorAngleById(self, motor_id: int, desired_angle: float) -> None:
         self._pybullet_client.setJointMotorControl2(
             bodyIndex=self.quadruped,
             jointIndex=motor_id,
@@ -361,12 +369,12 @@ class Scout(object):
             targetPosition=desired_angle,
         )
 
-    def ResetPose(self):
-        """Reset the pose of the spot."""
+    def ResetPose(self) -> None:
+        """Reset the pose of the scout."""
         for i in range(self.num_legs):
             self._ResetPoseForLeg(i)
 
-    def _ResetPoseForLeg(self, leg_id):
+    def _ResetPoseForLeg(self, leg_id: int) -> None:
         """Reset the initial pose for the leg.
 
         Args:
@@ -394,36 +402,38 @@ class Scout(object):
             targetVelocity=0,
         )
 
-    def GetBasePosition(self):
-        """Get the position of spot's base.
+    def GetBasePosition(self) -> Tuple[float, float, float]:
+        """Get the position of scout's base.
 
         Returns:
-          The position of spot's base.
+          The position of scout's base.
         """
         position, _ = self._pybullet_client.getBasePositionAndOrientation(
             self.quadruped
         )
         return position
 
-    def GetBaseOrientation(self):
-        """Get the orientation of spot's base, represented as quaternion.
+    def GetBaseOrientation(self) -> Tuple[float, float, float, float]:
+        """Get the orientation of scout's base, represented as quaternion.
 
         Returns:
-          The orientation of spot's base.
+          The orientation of scout's base.
         """
         _, orientation = self._pybullet_client.getBasePositionAndOrientation(
             self.quadruped
         )
         return orientation
 
-    def GetBaseTwist(self):
+    def GetBaseTwist(
+        self,
+    ) -> Tuple[Tuple[float, float, float], Tuple[float, float, float]]:
         """Get the Twist of minitaur's base.
         Returns:
           The Twist of the minitaur's base.
         """
         return self._pybullet_client.getBaseVelocity(self.quadruped)
 
-    def GetObservationUpperBound(self):
+    def GetObservationUpperBound(self) -> NDArray[np.float64]:
         """Get the upper bound of the observation.
         Returns:
           The upper bound of an observation. See GetObservation() for the details
@@ -442,18 +452,18 @@ class Scout(object):
             upper_bound[12:] = 1.0
         return upper_bound
 
-    def GetObservationLowerBound(self):
+    def GetObservationLowerBound(self) -> NDArray[np.float64]:
         """Get the lower bound of the observation."""
         return -self.GetObservationUpperBound()
 
-    def GetObservationDimension(self):
+    def GetObservationDimension(self) -> int:
         """Get the length of the observation list.
         Returns:
           The length of the observation list.
         """
         return len(self.GetObservation())
 
-    def GetObservation(self):
+    def GetObservation(self) -> List[float]:
         """
         Get the observations of robot for RL
         Observation space contains only information available from onboard sensors
@@ -521,7 +531,7 @@ class Scout(object):
             observation.append(BRC)
         return observation
 
-    def GetControlInput(self, controller):
+    def GetControlInput(self, controller) -> None:
         """Store Control Input as Observation"""
         _, _, StepLength, LateralFraction, YawRate, StepVelocity, _, _ = (
             controller.return_bezier_params()
@@ -532,32 +542,36 @@ class Scout(object):
         self.LateralFraction = LateralFraction
         self.YawRate = YawRate
 
-    def GetLegPhases(self, TrajectoryGenerator):
+    def GetLegPhases(self, TrajectoryGenerator) -> None:
         """Leg phases according to TG from 0->2
         0->1: Stance
         1->2 Swing
         """
         self.LegPhases = TrajectoryGenerator.Phases
 
-    def GetExternalObservations(self, TrajectoryGenerator, controller):
+    def GetExternalObservations(self, TrajectoryGenerator, controller) -> None:
         """Augment State Space"""
         self.GetControlInput(controller)
         self.GetLegPhases(TrajectoryGenerator)
 
-    def ConvertFromLegModel(self, action):
+    def ConvertFromLegModel(self, action: NDArray[np.float64]) -> NDArray[np.float64]:
         # TODO: just use action directly???
         joint_angles = action
 
         return joint_angles
 
-    def ApplyMotorLimits(self, joint_angles):
+    def ApplyMotorLimits(
+        self, joint_angles: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         eps = 0.001
-        for i in range(len(joint_angles)):
-            LIM = MOTOR_LIMITS_BY_NAME[MOTOR_NAMES[i]]
-            joint_angles[i] = np.clip(joint_angles[i], LIM[0] + eps, LIM[1] - eps)
+        limits = np.array([MOTOR_LIMITS_BY_NAME[name] for name in MOTOR_NAMES])
+        lower = limits[:, 0] + eps
+        upper = limits[:, 1] - eps
+        joint_angles = np.clip(joint_angles, lower, upper)
+
         return joint_angles
 
-    def ApplyAction(self, motor_commands):
+    def ApplyAction(self, motor_commands: NDArray[np.float64]) -> None:
         """Set the desired motor angles to the motors of the robot.
         Args:
           motor_commands: The eight desired motor angles.
@@ -574,14 +588,14 @@ class Scout(object):
         ):
             self._SetDesiredMotorAngleById(motor_id, motor_command_with_direction)
 
-    def Step(self, action):
+    def Step(self, action: NDArray[np.float64]) -> None:
         for _ in range(self._action_repeat):
             self.ApplyAction(action)
             self._pybullet_client.stepSimulation()
             self.RealisticObservation()
             self._step_counter += 1
 
-    def GetMotorAngles(self):
+    def GetMotorAngles(self) -> NDArray[np.float64]:
         """Gets the eight motor angles at the current moment, mapped to [-pi, pi].
 
         Returns:
@@ -594,7 +608,7 @@ class Scout(object):
         motor_angles = np.multiply(motor_angles, self._motor_direction)
         return MapToMinusPiToPi(motor_angles)
 
-    def GetMotorVelocities(self):
+    def GetMotorVelocities(self) -> NDArray[np.float64]:
         """Get the velocity of all eight motors.
 
         Returns:
@@ -607,7 +621,7 @@ class Scout(object):
         motor_velocities = np.multiply(motor_velocities, self._motor_direction)
         return motor_velocities
 
-    def GetMotorTorques(self):
+    def GetMotorTorques(self) -> NDArray[np.float64]:
         """Get the amount of torque the motors are exerting.
 
         Returns:
@@ -620,11 +634,11 @@ class Scout(object):
         motor_torques = np.multiply(motor_torques, self._motor_direction)
         return motor_torques
 
-    def GetLegMassesFromURDF(self):
+    def GetLegMassesFromURDF(self) -> List[float]:
         """Get the mass of the legs from the URDF file."""
         return self._leg_masses_urdf
 
-    def SetLegMasses(self, leg_masses):
+    def SetLegMasses(self, leg_masses: List[float]) -> None:
         """Set the mass of the legs.
         Args:
           leg_masses: The leg and motor masses for all the leg links and motors.
@@ -646,7 +660,7 @@ class Scout(object):
                 self.quadruped, link_id, mass=motor_mass
             )
 
-    def SetFootFriction(self, foot_friction=100.0):
+    def SetFootFriction(self, foot_friction: float = 100.0) -> None:
         """Set the lateral friction of the feet.
 
         Args:
@@ -658,7 +672,7 @@ class Scout(object):
                 self.quadruped, link_id, lateralFriction=foot_friction
             )
 
-    def RealisticObservation(self):
+    def RealisticObservation(self) -> NDArray[np.float64]:
         """Receive the observation from sensors.
 
         This function is called once per step. The observations are only updated
@@ -671,7 +685,7 @@ class Scout(object):
         )
         return self._control_observation
 
-    def _GetDelayedObservation(self, latency):
+    def _GetDelayedObservation(self, latency: float) -> NDArray[np.float64]:
         """Get observation that is delayed by the amount specified in latency.
 
         Args:
@@ -692,7 +706,9 @@ class Scout(object):
             ) + blend_alpha * np.array(self._observation_history[n_steps_ago + 1])
         return observation
 
-    def _AddSensorNoise(self, observation, noise_stdev):
+    def _AddSensorNoise(
+        self, observation: NDArray[np.float64], noise_stdev: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         if any(sigma > 0 for sigma in self._observation_noise_stdev):
             observation += (
                 self.np_random.normal(scale=noise_stdev, size=observation.shape)
@@ -700,7 +716,7 @@ class Scout(object):
             )
         return observation
 
-    def SetTimeSteps(self, action_repeat, simulation_step):
+    def SetTimeSteps(self, action_repeat: int, simulation_step: float) -> None:
         """Set the time steps of the control and simulation.
 
         Args:
@@ -712,5 +728,5 @@ class Scout(object):
         self._action_repeat = action_repeat
 
     @property
-    def chassis_link_ids(self):
+    def chassis_link_ids(self) -> List[int]:
         return self._chassis_link_ids

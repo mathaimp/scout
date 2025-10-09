@@ -1,7 +1,10 @@
 import numpy as np
 import math
+
+from numpy.typing import NDArray
 from scout_pybullet.Kinematics.LieAlgebra import TransToRp
 import copy
+from typing import List, OrderedDict, Tuple, Optional
 
 STANCE = 0
 SWING = 1
@@ -11,11 +14,16 @@ SWING = 1
 
 
 class BezierGait:
-    def __init__(self, dSref=[0.0, 0.0, 0.5, 0.5], dt=0.01, Tswing=0.2):
+    def __init__(
+        self,
+        dSref: List[float] = [0.0, 0.0, 0.5, 0.5],
+        dt: float = 0.01,
+        Tswing: float = 0.2,
+    ) -> None:
         # Phase Lag Per Leg: FL, FR, BL, BR
         # Reference Leg is FL, always 0
         self.dSref = dSref
-        self.Prev_fxyz = [0.0, 0.0, 0.0, 0.0]
+        self.Prev_fxyz = [np.zeros(3) for _ in range(4)]
         # Number of control points is n + 1 = 11 + 1 = 12
         self.NumControlPoints = 11
         # Timestep
@@ -44,9 +52,9 @@ class BezierGait:
         # Store all leg phases
         self.Phases = self.dSref
 
-    def reset(self):
+    def reset(self) -> None:
         """Resets the parameters of the Bezier Gait Generator"""
-        self.Prev_fxyz = [0.0, 0.0, 0.0, 0.0]
+        self.Prev_fxyz = [np.zeros(3) for _ in range(4)]
 
         # Total Elapsed Time
         self.time = 0.0
@@ -62,7 +70,7 @@ class BezierGait:
         # Whether Reference Foot has Touched Down
         self.TD = False
 
-    def GetPhase(self, index, Tstance, Tswing):
+    def GetPhase(self, index: int, Tstance: float, Tswing: float) -> Tuple[float, int]:
         """Retrieves the phase of an individual leg.
 
         NOTE modification
@@ -122,7 +130,7 @@ class BezierGait:
             #     self.TD = False
         return Sw_phase, StanceSwing
 
-    def Get_ti(self, index, Tstride):
+    def Get_ti(self, index: int, Tstride: float) -> float:
         """Retrieves the time index for the individual leg
 
         :param index: the leg's index, used to identify the required
@@ -136,7 +144,7 @@ class BezierGait:
             self.dSref[index] = 0.0
         return self.time_since_last_TD - self.dSref[index] * Tstride
 
-    def Increment(self, dt, Tstride):
+    def Increment(self, dt: float, Tstride: float) -> None:
         """Increments the Bezier gait generator's internal clock (self.time)
 
         :param dt: the time step
@@ -150,7 +158,6 @@ class BezierGait:
             self.time_since_last_TD = Tstride
         elif self.time_since_last_TD < 0.0:
             self.time_since_last_TD = 0.0
-        # print("T STRIDE: {}".format(Tstride))
         # Increment Time at the end in case TD just happened
         # So that we get time_since_last_TD = 0.0
         self.time += dt
@@ -163,7 +170,7 @@ class BezierGait:
             self.TD_time = 0.0
             self.SwRef = 0.0
 
-    def CheckTouchDown(self):
+    def CheckTouchDown(self) -> None:
         """Checks whether a reference leg touchdown
         has occured, and whether this warrants
         resetting the touchdown time
@@ -173,7 +180,7 @@ class BezierGait:
             self.TD = False
             self.SwRef = 0.0
 
-    def BernSteinPoly(self, t, k, point):
+    def BernSteinPoly(self, t: float, k: int, point: float) -> float:
         """Calculate the point on the Berinstein Polynomial
         based on phase (0->1), point number (0-11),
         and the value of the control point itself
@@ -190,7 +197,13 @@ class BezierGait:
             * np.power(1 - t, self.NumControlPoints - k)
         )
 
-    def BezierSwing(self, phase, L, LateralFraction, clearance_height=0.04):
+    def BezierSwing(
+        self,
+        phase: float,
+        L: float,
+        LateralFraction: float,
+        clearance_height: float = 0.04,
+    ) -> Tuple[float, float, float]:
         """Calculates the step coordinates for the Bezier (swing) period
 
         :param phase: current trajectory phase
@@ -263,7 +276,13 @@ class BezierGait:
 
         return stepX, stepY, stepZ
 
-    def SineStance(self, phase, L, LateralFraction, penetration_depth=0.00):
+    def SineStance(
+        self,
+        phase: float,
+        L: float,
+        LateralFraction: float,
+        penetration_depth: float = 0.00,
+    ) -> Tuple[float, float, float]:
         """Calculates the step coordinates for the Sinusoidal stance period
 
         :param phase: current trajectory phase
@@ -285,7 +304,7 @@ class BezierGait:
             stepZ = 0.0
         return stepX, stepY, stepZ
 
-    def YawCircle(self, T_bf, index):
+    def YawCircle(self, T_bf: NDArray[np.float64], index: int) -> float:
         """Calculates the required rotation of the trajectory plane
          for yaw motion
 
@@ -315,14 +334,18 @@ class BezierGait:
         else:
             phi_arc = np.pi / 2.0 - DefaultBodyToFoot_Direction + th_mod
 
-        # print("INDEX {}: \t Angle: {}".format(
-        #     index, np.degrees(DefaultBodyToFoot_Direction)))
-
         return phi_arc
 
     def SwingStep(
-        self, phase, L, LateralFraction, YawRate, clearance_height, T_bf, key, index
-    ):
+        self,
+        phase: float,
+        L: float,
+        LateralFraction: float,
+        YawRate: float,
+        clearance_height: float,
+        T_bf: NDArray[np.float64],
+        index: int,
+    ) -> NDArray[np.float64]:
         """Calculates the step coordinates for the Bezier (swing) period
         using a combination of forward and rotational step coordinates
         initially decomposed from user input of
@@ -334,7 +357,6 @@ class BezierGait:
         :param YawRate: the desired body yaw rate
         :param clearance_height: foot clearance height during swing phase
         :param T_bf: default body-to-foot Vector
-        :param key: indicates which foot is being processed
         :param index: the foot index in the container
 
         :returns: Foot Coordinates relative to unmodified body
@@ -365,8 +387,15 @@ class BezierGait:
         return coord
 
     def StanceStep(
-        self, phase, L, LateralFraction, YawRate, penetration_depth, T_bf, key, index
-    ):
+        self,
+        phase: float,
+        L: float,
+        LateralFraction: float,
+        YawRate: float,
+        penetration_depth: float,
+        T_bf: NDArray[np.float64],
+        index: int,
+    ) -> NDArray[np.float64]:
         """Calculates the step coordinates for the Sine (stance) period
         using a combination of forward and rotational step coordinates
         initially decomposed from user input of
@@ -378,7 +407,6 @@ class BezierGait:
         :param YawRate: the desired body yaw rate
         :param penetration_depth: foot penetration depth during stance phase
         :param T_bf: default body-to-foot Vector
-        :param key: indicates which foot is being processed
         :param index: the foot index in the container
 
         :returns: Foot Coordinates relative to unmodified body
@@ -410,16 +438,15 @@ class BezierGait:
 
     def GetFootStep(
         self,
-        L,
-        LateralFraction,
-        YawRate,
-        clearance_height,
-        penetration_depth,
-        Tstance,
-        T_bf,
-        index,
-        key,
-    ):
+        L: float,
+        LateralFraction: float,
+        YawRate: float,
+        clearance_height: float,
+        penetration_depth: float,
+        Tstance: float,
+        T_bf: NDArray[np.float64],
+        index: int,
+    ) -> NDArray[np.float64]:
         """Calculates the step coordinates in either the Bezier or
         Sine portion of the trajectory depending on the retrieved phase
 
@@ -432,7 +459,6 @@ class BezierGait:
         :param Tstance: the current user-specified stance period
         :param T_bf: default body-to-foot Vector
         :param index: the foot index in the container
-        :param key: indicates which foot is being processed
 
         :returns: Foot Coordinates relative to unmodified body
         """
@@ -443,29 +469,27 @@ class BezierGait:
             stored_phase = phase
         # Just for keeping track
         self.Phases[index] = stored_phase
-        # print("LEG: {} \t PHASE: {}".format(index, stored_phase))
         if StanceSwing == STANCE:
             return self.StanceStep(
-                phase, L, LateralFraction, YawRate, penetration_depth, T_bf, key, index
+                phase, L, LateralFraction, YawRate, penetration_depth, T_bf, index
             )
-        elif StanceSwing == SWING:
+        else:  # StanceSwing == SWING:
             return self.SwingStep(
-                phase, L, LateralFraction, YawRate, clearance_height, T_bf, key, index
+                phase, L, LateralFraction, YawRate, clearance_height, T_bf, index
             )
 
     def GenerateTrajectory(
         self,
-        L,
-        LateralFraction,
-        YawRate,
-        vel,
-        T_bf_,
-        T_bf_curr,
-        clearance_height=0.06,
-        penetration_depth=0.01,
-        contacts=[0, 0, 0, 0],
-        dt=None,
-    ):
+        L: float,
+        LateralFraction: float,
+        YawRate: float,
+        vel: float,
+        T_bf_: OrderedDict[str, NDArray[np.float64]],
+        clearance_height: float = 0.06,
+        penetration_depth: float = 0.01,
+        contacts: List[int] = [0, 0, 0, 0],
+        dt: Optional[float] = None,
+    ) -> OrderedDict[str, NDArray[np.float64]]:
         """Calculates the step coordinates for each foot
 
         :param L: step length
@@ -537,7 +561,6 @@ class BezierGait:
                     Tstance,
                     p_bf,
                     i,
-                    key,
                 )
             else:
                 step_coord = np.array([0.0, 0.0, 0.0])

@@ -1,8 +1,10 @@
 """This file implements the gym environment of Scout with Bezier Curve."""
 
 import time
+from typing import Optional
 import numpy as np
 from gymnasium import spaces
+from numpy.typing import NDArray
 from scout_pybullet import scout
 from gymnasium.envs.registration import register
 from scout_pybullet.GymEnv.scout_gym_env import scoutGymEnv
@@ -34,39 +36,39 @@ class scoutBezierEnv(scoutGymEnv):
 
     def __init__(
         self,
-        distance_weight=1.0,
-        rotation_weight=0.0,
-        energy_weight=0.000,
-        shake_weight=0.00,
-        drift_weight=0.0,
-        rp_weight=10.0,
-        rate_weight=0.03,
-        urdf_root=get_package_share_directory("scout_description"),
-        urdf_version=None,
-        distance_limit=float("inf"),
-        observation_noise_stdev=SENSOR_NOISE_STDDEV,
-        self_collision_enabled=True,
-        control_latency=0.0,
-        hard_reset=False,
-        on_rack=False,
-        render=True,
-        num_steps_to_log=1000,
-        action_repeat=1,
-        control_time_step=None,
-        env_randomizer=ScoutEnvRandomizer(),
-        max_episode_steps=1000,
-        forward_reward_cap=float("inf"),
-        reflection=True,
-        log_path=None,
-        desired_velocity=0.5,
-        desired_rate=0.0,
-        lateral=False,
-        draw_foot_path=False,
-        height_field=False,
-        AutoStepper=True,
-        action_dim=14,
-        contacts=True,
-    ):
+        distance_weight: float = 1.0,
+        rotation_weight: float = 0.0,
+        energy_weight: float = 0.000,
+        shake_weight: float = 0.00,
+        drift_weight: float = 0.0,
+        rp_weight: float = 10.0,
+        rate_weight: float = 0.03,
+        urdf_root: str = get_package_share_directory("scout_description"),
+        urdf_version: Optional[str] = None,
+        distance_limit: float = float("inf"),
+        observation_noise_stdev: NDArray[np.float64] = SENSOR_NOISE_STDDEV,
+        self_collision_enabled: bool = True,
+        control_latency: float = 0.0,
+        hard_reset: bool = False,
+        on_rack: bool = False,
+        render: bool = True,
+        num_steps_to_log: int = 1000,
+        action_repeat: int = 1,
+        control_time_step: Optional[float] = None,
+        env_randomizer: Optional[ScoutEnvRandomizer] = ScoutEnvRandomizer(),
+        max_episode_steps: int = 1000,
+        forward_reward_cap: float = float("inf"),
+        reflection: bool = True,
+        log_path: Optional[str] = None,
+        desired_velocity: float = 0.5,
+        desired_rate: float = 0.0,
+        lateral: bool = False,
+        draw_foot_path: bool = False,
+        height_field: bool = False,
+        AutoStepper: bool = True,
+        action_dim: int = 14,
+        contacts: bool = True,
+    ) -> None:
         super(scoutBezierEnv, self).__init__(
             distance_weight=distance_weight,
             rotation_weight=rotation_weight,
@@ -112,7 +114,7 @@ class scoutBezierEnv(scoutGymEnv):
 
         self.yaw = 0.0
 
-    def pass_joint_angles(self, ja):
+    def pass_joint_angles(self, ja: NDArray[np.float64]) -> None:
         """For executing joint angles"""
         self.ja = ja
 
@@ -168,13 +170,13 @@ class scoutBezierEnv(scoutGymEnv):
 
         return np.array(self._get_observation()), reward, terminated, truncated, {}
 
-    def return_state(self):
+    def return_state(self) -> NDArray[np.float64]:
         return np.array(self._get_observation())
 
-    def return_yaw(self):
+    def return_yaw(self) -> float:
         return self.yaw
 
-    def _reward(self):
+    def _reward(self) -> float:
         # get observation
         obs = self._get_observation()
 

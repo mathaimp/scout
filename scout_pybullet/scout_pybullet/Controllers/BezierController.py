@@ -3,6 +3,8 @@
 import numpy as np
 from random import shuffle
 import copy
+from numpy.typing import NDArray
+from typing import Tuple
 
 # Ensuring totally random seed every step!
 np.random.seed()
@@ -19,19 +21,19 @@ ALL = 1
 class BezierStepper:
     def __init__(
         self,
-        pos=np.array([0.0, 0.0, 0.0]),
-        orn=np.array([0.0, 0.0, 0.0]),
-        StepLength=0.04,
-        LateralFraction=0.0,
-        YawRate=0.0,
-        StepVelocity=0.001,
-        ClearanceHeight=0.045,
-        PenetrationDepth=0.003,
-        episode_length=5000,
-        dt=0.01,
-        num_shuffles=2,
-        mode=FWD,
-    ):
+        pos: NDArray[np.float64] = np.array([0.0, 0.0, 0.0]),
+        orn: NDArray[np.float64] = np.array([0.0, 0.0, 0.0]),
+        StepLength: float = 0.04,
+        LateralFraction: float = 0.0,
+        YawRate: float = 0.0,
+        StepVelocity: float = 0.001,
+        ClearanceHeight: float = 0.045,
+        PenetrationDepth: float = 0.003,
+        episode_length: float = 5000,
+        dt: float = 0.01,
+        num_shuffles: int = 2,
+        mode: int = FWD,
+    ) -> None:
         self.pos = pos
         self.orn = orn
         self.desired_StepLength = StepLength
@@ -78,11 +80,11 @@ class BezierStepper:
         # Divide by number of states (see RL_SM())
         self.time_per_episode = int(self.max_time / len(self.order))
 
-    def ramp_up(self):
+    def ramp_up(self) -> None:
         if self.StepLength < self.desired_StepLength:
             self.StepLength += self.desired_StepLength * self.dt
 
-    def reshuffle(self):
+    def reshuffle(self) -> None:
         self.time = 0
         # Make sure FWD/BWD is always first state
         FB_index = self.order.index(FB)
@@ -91,7 +93,7 @@ class BezierStepper:
             self.order[0] = FB
             self.order[FB_index] = what_was_in_zero
 
-    def which_state(self):
+    def which_state(self) -> None:
         # Ensuring totally random seed every step!
         np.random.seed()
         if self.time > self.max_time:
@@ -106,7 +108,18 @@ class BezierStepper:
 
             self.current_state = self.order[index]
 
-    def StateMachine(self):
+    def StateMachine(
+        self,
+    ) -> Tuple[
+        NDArray[np.float64],  # pos
+        NDArray[np.float64],  # orn
+        float,  # StepLength
+        float,  # LateralFraction
+        float,  # YawRate
+        float,  # StepVelocity
+        float,  # ClearanceHeight
+        float,  # PenetrationDepth
+    ]:
         """
         State Machined used for training robust RL on top of OL gait.
 
@@ -147,7 +160,18 @@ class BezierStepper:
 
         return self.return_bezier_params()
 
-    def return_bezier_params(self):
+    def return_bezier_params(
+        self,
+    ) -> Tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        float,
+        float,
+        float,
+        float,
+        float,
+        float,
+    ]:
         # First, Clip Everything
         self.StepLength = np.clip(
             self.StepLength, self.StepLength_LIMITS[0], self.StepLength_LIMITS[1]
@@ -195,7 +219,7 @@ class BezierStepper:
             PenetrationDepth,
         )
 
-    def FB(self):
+    def FB(self) -> None:
         """
         Here, we can modulate StepLength and StepVelocity
         """
@@ -231,7 +255,7 @@ class BezierStepper:
             self.StepVelocity, self.StepVelocity_LIMITS[0], self.StepVelocity_LIMITS[1]
         )
 
-    def LAT(self):
+    def LAT(self) -> None:
         """
         Here, we can modulate StepLength and LateralFraction
         """
@@ -254,7 +278,7 @@ class BezierStepper:
             self.LateralFraction_LIMITS[1],
         )
 
-    def ROT(self):
+    def ROT(self) -> None:
         """
         Here, we can modulate StepLength and YawRate
         """
@@ -272,7 +296,7 @@ class BezierStepper:
             self.YawRate, self.YawRate_LIMITS[0], self.YawRate_LIMITS[1]
         )
 
-    def COMBI(self):
+    def COMBI(self) -> None:
         """
         Here, we can modify all the parameters
         """

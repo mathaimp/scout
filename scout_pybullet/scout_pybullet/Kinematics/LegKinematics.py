@@ -2,6 +2,8 @@
 # https://www.researchgate.net/publication/320307716_Inverse_Kinematic_Analysis_Of_A_Quadruped_Robot
 import numpy as np
 from enum import IntEnum
+from typing import List
+from numpy.typing import NDArray
 
 
 class LegType(IntEnum):
@@ -12,14 +14,14 @@ class LegType(IntEnum):
 class LegIK:
     def __init__(
         self,
-        legtype=LegType.RIGHT,
-        shoulder_length=0.04,
-        elbow_length=0.1,
-        wrist_length=0.125,
-        hip_lim=[-0.548, 0.548],
-        shoulder_lim=[-2.17, 0.97],
-        leg_lim=[-0.1, 2.59],
-    ):
+        legtype: LegType = LegType.RIGHT,
+        shoulder_length: float = 0.04,
+        elbow_length: float = 0.1,
+        wrist_length: float = 0.125,
+        hip_lim: List[float] = [-0.548, 0.548],
+        shoulder_lim: List[float] = [-2.17, 0.97],
+        leg_lim: List[float] = [-0.1, 2.59],
+    ) -> None:
         self.legtype = legtype
         self.shoulder_length = shoulder_length
         self.elbow_length = elbow_length
@@ -28,7 +30,7 @@ class LegIK:
         self.shoulder_lim = shoulder_lim
         self.leg_lim = leg_lim
 
-    def get_domain(self, x, y, z):
+    def get_domain(self, x: float, y: float, z: float) -> float:
         """
         Calculates the leg's Domain and caps it in case of a breach
 
@@ -50,7 +52,7 @@ class LegIK:
         else:
             return D
 
-    def solve(self, xyz_coord):
+    def solve(self, xyz_coord: NDArray[np.float64]) -> NDArray[np.float64]:
         """
         Generic Leg Inverse Kinematics Solver
 
@@ -66,7 +68,7 @@ class LegIK:
         else:
             return self.LeftIK(x, y, z, D)
 
-    def RightIK(self, x, y, z, D):
+    def RightIK(self, x: float, y: float, z: float, D: float) -> NDArray[np.float64]:
         """
         Right Leg Inverse Kinematics Solver
 
@@ -88,7 +90,7 @@ class LegIK:
         joint_angles = np.array([-shoulder_angle, elbow_angle, wrist_angle])
         return joint_angles
 
-    def LeftIK(self, x, y, z, D):
+    def LeftIK(self, x: float, y: float, z: float, D: float) -> NDArray[np.float64]:
         """
         Left Leg Inverse Kinematics Solver
 

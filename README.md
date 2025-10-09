@@ -30,3 +30,4 @@ ros2 launch scout_gazebo gazebo.launch.py
 3. Fix extra sensors (Low priority)
 4. Test and remove unneeded funcs in scout_gym_env.py
 5. Better vel constraints to motors, possible forward reward cap
+6. Only one foot contact is used. Inspect this issue

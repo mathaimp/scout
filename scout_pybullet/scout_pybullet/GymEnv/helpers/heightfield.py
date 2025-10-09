@@ -31,12 +31,12 @@ random.seed(10)
 
 
 class HeightField:
-    def __init__(self):
+    def __init__(self) -> None:
         self.hf_id = 0
         self.terrainShape = 0
         self.heightfieldData = [0.0] * numHeightfieldRows * numHeightfieldColumns
 
-    def _generate_field(self, env, heightPerturbationRange=0.08):
+    def _generate_field(self, env, heightPerturbationRange: float = 0.08) -> None:
         env.pybullet_client.setAdditionalSearchPath(pd.getDataPath())
 
         env.pybullet_client.configureDebugVisualizer(
@@ -123,7 +123,7 @@ class HeightField:
             env.pybullet_client.COV_ENABLE_RENDERING, 1
         )
 
-    def UpdateHeightField(self, heightPerturbationRange=0.08):
+    def UpdateHeightField(self, heightPerturbationRange: float = 0.08) -> None:
         if heightfieldSource == useProgrammatic:
             for j in range(int(numHeightfieldColumns / 2)):
                 for i in range(int(numHeightfieldRows / 2)):

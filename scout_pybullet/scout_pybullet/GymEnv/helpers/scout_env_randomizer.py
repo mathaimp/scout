@@ -13,6 +13,7 @@ https://github.com/bulletphysics/bullet3/blob/master/examples/pybullet/gym/pybul
 
 import numpy as np
 from scout_pybullet.GymEnv.helpers import env_randomizer_base
+from typing import Tuple
 
 # Relative range.
 scout_BASE_MASS_ERROR_RANGE = (-0.2, 0.2)  # 0.2 means 20%
@@ -26,18 +27,18 @@ class ScoutEnvRandomizer(env_randomizer_base.EnvRandomizerBase):
 
     def __init__(
         self,
-        scout_base_mass_err_range=scout_BASE_MASS_ERROR_RANGE,
-        scout_leg_mass_err_range=scout_LEG_MASS_ERROR_RANGE,
-    ):
+        scout_base_mass_err_range: Tuple[float, float] = scout_BASE_MASS_ERROR_RANGE,
+        scout_leg_mass_err_range: Tuple[float, float] = scout_LEG_MASS_ERROR_RANGE,
+    ) -> None:
         self._scout_base_mass_err_range = scout_base_mass_err_range
         self._scout_leg_mass_err_range = scout_leg_mass_err_range
 
         np.random.seed(0)
 
-    def randomize_env(self, env):
+    def randomize_env(self, env) -> None:
         self._randomize_scout(env.scout)
 
-    def _randomize_scout(self, scout):
+    def _randomize_scout(self, scout) -> None:
         """Randomize various physical properties of scout.
 
         It randomizes the mass/inertia of the base, mass/inertia of the legs,

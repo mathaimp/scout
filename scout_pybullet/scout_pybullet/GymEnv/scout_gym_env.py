@@ -15,6 +15,7 @@ import math
 import time
 import gymnasium as gym
 import numpy as np
+from numpy.typing import NDArray
 import pybullet
 import pybullet_data
 from gymnasium import spaces
@@ -26,6 +27,7 @@ from scout_pybullet.Controllers.BezierController import BezierStepper
 import scout_pybullet.Kinematics.LieAlgebra as LA
 from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomizer
 from ament_index_python.packages import get_package_share_directory
+from typing import Optional, List
 
 
 NUM_SUBSTEPS = 5
@@ -67,39 +69,39 @@ class scoutGymEnv(gym.Env):
 
     def __init__(
         self,
-        distance_weight=1.0,
-        rotation_weight=1.0,
-        energy_weight=0.0005,
-        shake_weight=0.005,
-        drift_weight=2.0,
-        rp_weight=0.1,
-        rate_weight=0.1,
-        urdf_root=get_package_share_directory("scout_description"),
-        urdf_version=None,
-        distance_limit=float("inf"),
-        observation_noise_stdev=SENSOR_NOISE_STDDEV,
-        self_collision_enabled=True,
-        control_latency=0.0,
-        hard_reset=False,
-        on_rack=False,
-        render=True,
-        num_steps_to_log=1000,
-        action_repeat=1,
-        control_time_step=None,
-        env_randomizer=ScoutEnvRandomizer(),
-        max_episode_steps=1000,
-        forward_reward_cap=float("inf"),
-        reflection=True,
-        log_path=None,
-        desired_velocity=0.5,
-        desired_rate=0.0,
-        lateral=False,
-        draw_foot_path=False,
-        height_field=False,
-        height_field_iters=2,
-        AutoStepper=False,
-        contacts=True,
-    ):
+        distance_weight: float = 1.0,
+        rotation_weight: float = 1.0,
+        energy_weight: float = 0.0005,
+        shake_weight: float = 0.005,
+        drift_weight: float = 2.0,
+        rp_weight: float = 0.1,
+        rate_weight: float = 0.1,
+        urdf_root: str = get_package_share_directory("scout_description"),
+        urdf_version: Optional[str] = None,
+        distance_limit: float = float("inf"),
+        observation_noise_stdev: NDArray[np.float64] = SENSOR_NOISE_STDDEV,
+        self_collision_enabled: bool = True,
+        control_latency: float = 0.0,
+        hard_reset: bool = False,
+        on_rack: bool = False,
+        render: bool = True,
+        num_steps_to_log: int = 1000,
+        action_repeat: int = 1,
+        control_time_step: Optional[float] = None,
+        env_randomizer: Optional[ScoutEnvRandomizer] = ScoutEnvRandomizer(),
+        max_episode_steps: int = 1000,
+        forward_reward_cap: float = float("inf"),
+        reflection: bool = True,
+        log_path: Optional[str] = None,
+        desired_velocity: float = 0.5,
+        desired_rate: float = 0.0,
+        lateral: bool = False,
+        draw_foot_path: bool = False,
+        height_field: bool = False,
+        height_field_iters: int = 2,
+        AutoStepper: bool = False,
+        contacts: bool = True,
+    ) -> None:
         """Initialize the scout gym environment.
 
         Args:
@@ -411,7 +413,7 @@ class scoutGymEnv(gym.Env):
         rgb_array = rgb_array[:, :, :3]
         return rgb_array
 
-    def DrawFootPath(self):
+    def DrawFootPath(self) -> None:
         # Get Foot Positions
         FL = self._pybullet_client.getLinkState(
             self.scout.quadruped, self.scout._foot_id_list[0]
@@ -445,7 +447,7 @@ class scoutGymEnv(gym.Env):
         self.prev_feet_path[2] = BL
         self.prev_feet_path[3] = BR
 
-    def is_fallen(self):
+    def is_fallen(self) -> bool:
         """Decide whether scout has fallen.
 
         If the up directions between the base and the world is larger (the dot
@@ -459,12 +461,12 @@ class scoutGymEnv(gym.Env):
         local_up = rot_mat[6:]
         return np.dot(np.asarray([0, 0, 1]), np.asarray(local_up)) < 0.55
 
-    def _termination(self):
+    def _termination(self) -> bool:
         position = self.scout.GetBasePosition()
         distance = math.sqrt(position[0] ** 2 + position[1] ** 2)
         return self.is_fallen() or distance > self._distance_limit
 
-    def _reward(self):
+    def _reward(self) -> float:
         """NOTE: reward now consists of:
         roll, pitch at desired 0
         acc (y,z) = 0
@@ -576,12 +578,12 @@ class scoutGymEnv(gym.Env):
         )
         return reward
 
-    # TODO Logging from these
-    def get_objectives(self):
-        return self._objectives
+    # TODO Logging from these, Currently Unused
+    def get_objectives(self) -> List[float]:
+        return self._objectives[-1]
 
     @property
-    def objective_weights(self):
+    def objective_weights(self) -> List[float]:
         """Accessor for the weights for all the objectives.
 
         Returns:
@@ -590,7 +592,7 @@ class scoutGymEnv(gym.Env):
         """
         return self._objective_weights
 
-    def _get_observation(self):
+    def _get_observation(self) -> List[float]:
         """Get observation of this environment, including noise and latency.
 
         scout class maintains a history of true observations. Based on the
@@ -606,7 +608,9 @@ class scoutGymEnv(gym.Env):
         return self._observation
 
     # Examine whether we can remove below funcs. TODO
-    def set_time_step(self, control_step, simulation_step=0.001):
+    def set_time_step(
+        self, control_step: float, simulation_step: float = 0.001
+    ) -> None:
         """Sets the time step of the environment.
 
         Args:
@@ -649,5 +653,5 @@ class scoutGymEnv(gym.Env):
         self._ground_id = new_ground_id
 
     @property
-    def env_step_counter(self):
+    def env_step_counter(self) -> int:
         return self._env_step_counter

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import numpy as np
+from typing import List
+from numpy.typing import NDArray
 from scout_pybullet.Kinematics.LegKinematics import LegIK, LegType
 from scout_pybullet.Kinematics.LieAlgebra import (
     RpToTrans,
@@ -14,18 +16,18 @@ from collections import OrderedDict
 class ScoutModel:
     def __init__(
         self,
-        shoulder_length=0.055,
-        elbow_length=0.10652,
-        wrist_length=0.145,
-        hip_x=0.23,
-        hip_y=0.075,
-        foot_x=0.23,
-        foot_y=0.185,
-        height=0.20,
-        com_offset=0.016,
-        shoulder_lim=[-0.548, 0.548],
-        elbow_lim=[-2.17, 0.97],
-        wrist_lim=[-0.1, 2.59],
+        shoulder_length: float = 0.055,
+        elbow_length: float = 0.10652,
+        wrist_length: float = 0.145,
+        hip_x: float = 0.23,
+        hip_y: float = 0.075,
+        foot_x: float = 0.23,
+        foot_y: float = 0.185,
+        height: float = 0.20,
+        com_offset: float = 0.016,
+        shoulder_lim: List[float] = [-0.548, 0.548],
+        elbow_lim: List[float] = [-2.17, 0.97],
+        wrist_lim: List[float] = [-0.1, 2.59],
     ):
         """
         Scout Kinematics
@@ -134,7 +136,12 @@ class ScoutModel:
         self.pf_BR = np.array([-self.foot_x / 2.0, -self.foot_y / 2.0, -self.height])
         self.WorldToFoot["BR"] = RpToTrans(Rwb, self.pf_BR)
 
-    def HipToFoot(self, orn, pos, T_bf):
+    def HipToFoot(
+        self,
+        orn: NDArray[np.float64],
+        pos: NDArray[np.float64],
+        T_bf: OrderedDict[str, NDArray[np.float64]],
+    ) -> OrderedDict[str, NDArray[np.float64]]:
         """
         Converts a desired position and orientation wrt scout's
         home position, with a desired body-to-foot Transform
@@ -184,7 +191,12 @@ class ScoutModel:
 
         return HipToFoot_List
 
-    def IK(self, orn, pos, T_bf):
+    def IK(
+        self,
+        orn: NDArray[np.float64],
+        pos: NDArray[np.float64],
+        T_bf: OrderedDict[str, NDArray[np.float64]],
+    ) -> NDArray[np.float64]:
         """
         Uses HipToFoot() to convert a desired position
         and orientation wrt scout's home position into a

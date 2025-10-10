@@ -106,6 +106,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
             timesteps = 0
             terminated = False
             truncated = False
+            T_b0 = copy.deepcopy(scout.WorldToFoot)
             T_bf = copy.deepcopy(scout.WorldToFoot)
             action = env.action_space.sample()
             action[:] = 0.0
@@ -186,7 +187,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
                         LateralFraction,
                         YawRate,
                         StepVelocity,
-                        T_bf,
+                        T_b0,
                         ClearanceHeight,
                         PenetrationDepth,
                         contacts,
@@ -197,7 +198,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
                         0.0,
                         0.0,
                         0.1,
-                        T_bf,
+                        T_b0,
                         ClearanceHeight,
                         PenetrationDepth,
                         contacts,
@@ -425,6 +426,7 @@ class ARSAgent:
         timesteps = 0
         terminated = False
         truncated = False
+        T_b0 = copy.deepcopy(self.scout.WorldToFoot)
         T_bf = copy.deepcopy(self.scout.WorldToFoot)
         self.action_history = []
         self.true_action_history = []
@@ -531,7 +533,7 @@ class ARSAgent:
                     LateralFraction,
                     YawRate,
                     StepVelocity,
-                    T_bf,
+                    T_b0,
                     ClearanceHeight,
                     PenetrationDepth,
                     contacts,
@@ -542,7 +544,7 @@ class ARSAgent:
                     0.0,
                     0.0,
                     0.1,
-                    T_bf,
+                    T_b0,
                     ClearanceHeight,
                     PenetrationDepth,
                     contacts,

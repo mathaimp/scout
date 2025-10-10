@@ -12,12 +12,13 @@ from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomize
 from ament_index_python.packages import get_package_share_directory
 
 SENSOR_NOISE_STDDEV = scout.SENSOR_NOISE_STDDEV
+NUM_SIMULATION_ITERATION_STEPS = 5000
 
 # Register as OpenAI Gym Environment
 register(
     id="ScoutEnv-v1",
     entry_point="scout_pybullet.GymEnv.scout_bezier_env:scoutBezierEnv",
-    max_episode_steps=1000,
+    max_episode_steps=NUM_SIMULATION_ITERATION_STEPS,
 )
 
 
@@ -27,7 +28,7 @@ class scoutBezierEnv(scoutGymEnv):
     It simulates the locomotion of scout, a quadruped robot. The state space
     include the angles, velocities and torques for all the motors and the action
     space is the desired motor angle for each motor. The reward function is based
-    on how far scout walks in 1000 steps and penalizes the energy
+    on how far scout walks in 5000 steps and penalizes the energy
     expenditure.
 
     """
@@ -52,11 +53,11 @@ class scoutBezierEnv(scoutGymEnv):
         hard_reset: bool = False,
         on_rack: bool = False,
         render: bool = True,
-        num_steps_to_log: int = 1000,
+        num_steps_to_log: int = NUM_SIMULATION_ITERATION_STEPS,
         action_repeat: int = 1,
         control_time_step: Optional[float] = None,
         env_randomizer: Optional[ScoutEnvRandomizer] = ScoutEnvRandomizer(),
-        max_episode_steps: int = 1000,
+        max_episode_steps: int = NUM_SIMULATION_ITERATION_STEPS,
         forward_reward_cap: float = float("inf"),
         reflection: bool = True,
         log_path: Optional[str] = None,

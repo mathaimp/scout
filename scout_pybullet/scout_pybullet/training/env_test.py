@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import numpy as np
+import copy
 
 from scout_pybullet.GymEnv.scout_bezier_env import scoutBezierEnv
 from scout_pybullet.utils.gui import GUI
@@ -107,7 +108,8 @@ def main():
     g_u_i = GUI(env.scout.quadruped)
 
     scout = ScoutModel()
-    T_bf = scout.WorldToFoot
+    T_b0 = scout.WorldToFoot
+    T_bf = copy.deepcopy(T_b0)
 
     bzg = BezierGait(dt=env._time_step)
 
@@ -180,7 +182,7 @@ def main():
             LateralFraction,
             YawRate,
             StepVelocity,
-            T_bf,
+            T_b0,
             ClearanceHeight,
             PenetrationDepth,
             contacts,

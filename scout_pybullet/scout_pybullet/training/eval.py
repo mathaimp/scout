@@ -18,17 +18,17 @@ import os
 import argparse
 
 # ARGUMENTS
-descr = "Spot Mini Mini ARS Agent Evaluator."
+descr = "Scout Agent Evaluator."
 parser = argparse.ArgumentParser(description=descr)
 parser.add_argument("-hf", "--HeightField", help="Use HeightField", action="store_true")
 parser.add_argument(
     "-nr", "--DontRender", help="Don't Render environment", action="store_true"
 )
 parser.add_argument(
-    "-r", "--DebugRack", help="Put Spot on an Elevated Rack", action="store_true"
+    "-r", "--DebugRack", help="Put Scout on an Elevated Rack", action="store_true"
 )
 parser.add_argument(
-    "-p", "--DebugPath", help="Draw Spot's Foot Path", action="store_true"
+    "-p", "--DebugPath", help="Draw Scout's Foot Path", action="store_true"
 )
 parser.add_argument(
     "-gui", "--GUI", help="Control The Robot Yourself With a GUI", action="store_true"
@@ -73,7 +73,7 @@ def main():
         seed = ARGS.Seed
 
     max_timesteps = 4e6
-    file_name = "spot_ars_"
+    file_name = "scout_ars_"
 
     if ARGS.DebugRack:
         on_rack = True

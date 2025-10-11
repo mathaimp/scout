@@ -33,7 +33,7 @@ class ScoutEnvRandomizer(env_randomizer_base.EnvRandomizerBase):
         self._scout_base_mass_err_range = scout_base_mass_err_range
         self._scout_leg_mass_err_range = scout_leg_mass_err_range
 
-        np.random.seed(0)
+        np.random.seed()
 
     def randomize_env(self, env) -> None:
         self._randomize_scout(env.scout)

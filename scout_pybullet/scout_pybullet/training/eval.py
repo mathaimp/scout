@@ -3,7 +3,6 @@
 import numpy as np
 
 from scout_pybullet.Agents.ars import ARSAgent, Normalizer, Policy
-from scout_pybullet.utils.gui import GUI
 from scout_pybullet.Kinematics.ScoutKinematics import ScoutModel
 from scout_pybullet.Gait.Bezier import BezierGait
 from scout_pybullet.Controllers.BezierController import BezierStepper
@@ -14,6 +13,8 @@ import matplotlib.pyplot as plt
 from ament_index_python.packages import get_package_prefix
 
 import os
+import glob
+import re
 
 import argparse
 
@@ -159,12 +160,41 @@ def main():
 
     # Initialize Agent with normalizer, policy and gym env
     agent = ARSAgent(normalizer, policy, env, bz_step, bzg, scout, gui)
-    agent_num = 0
     if ARGS.AgentNum:
         agent_num = ARGS.AgentNum
-    if os.path.exists(models_path + "/" + file_name + str(agent_num) + "_policy"):
-        print("Loading Existing agent")
-        agent.load(models_path + "/" + file_name + str(agent_num))
+        specific_pattern = file_name + f"{agent_num}_r*" + "_policy"
+        specific_models = glob.glob(os.path.join(models_path, specific_pattern))
+
+        if specific_models:
+            # Found using new naming (if multiple match the number, take the first one)
+            model_to_load = specific_models[0].replace("_policy", "")
+            print(
+                f"Loading specified agent (new naming): {os.path.basename(model_to_load)}"
+            )
+        else:
+            print(f"Warning: Specified agent '{agent_num}' not found.")
+    else:
+        pattern = file_name + "*_policy"
+        model_files = glob.glob(os.path.join(models_path, pattern))
+
+        if model_files:
+            # Sort files by episode number
+            def get_episode_num(filepath):
+                filename = os.path.basename(filepath)
+                # Look for number between prefix and '_r' (new naming) or just after prefix (old naming)
+                match = re.search(file_name + r"(\d+)(_r|-)", filename)
+                if match:
+                    return int(match.group(1))
+                return -1
+
+            model_files.sort(key=get_episode_num, reverse=True)
+            model_to_load = model_files[0].replace("_policy", "")
+            print(f"Loading latest existing agent: {os.path.basename(model_to_load)}")
+        else:
+            print("No agent found. Starting with initial policy.")
+
+    if model_to_load:
+        agent.load(model_to_load)
         policy = agent.policy
 
     env.reset()

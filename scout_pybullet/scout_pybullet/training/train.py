@@ -3,7 +3,6 @@
 import numpy as np
 from ament_index_python.packages import get_package_prefix
 
-from scout_pybullet.utils.gui import GUI
 from scout_pybullet.GymEnv.scout_bezier_env import scoutBezierEnv
 from scout_pybullet.Kinematics.ScoutKinematics import ScoutModel
 from scout_pybullet.Gait.Bezier import BezierGait
@@ -19,6 +18,8 @@ import multiprocessing as mp
 from multiprocessing import Pipe
 
 import os
+import glob
+import re
 
 import argparse
 
@@ -111,10 +112,7 @@ def main():
 
     env.reset(seed=seed)
 
-    g_u_i = GUI(env.scout.quadruped)
-
     scout = ScoutModel()
-    T_bf = scout.WorldToFoot
 
     bz_step = BezierStepper(dt=env._time_step)
     bzg = BezierGait(dt=env._time_step)
@@ -123,10 +121,49 @@ def main():
     normalizer = Normalizer(state_dim)
 
     # Initialize Policy
-    policy = Policy(state_dim, action_dim, seed=seed)
+    policy = Policy(
+        state_dim,
+        action_dim,
+        seed=seed,
+        num_deltas=mp.cpu_count(),
+        num_best_deltas=mp.cpu_count(),
+    )
 
     # Initialize Agent with normalizer, policy and gym env
     agent = ARSAgent(normalizer, policy, env, bz_step, bzg, scout)
+    # Policy Loading/Resuming
+    latest_model_path = None
+    # Pattern for model files: e.g., 'scout_ars_100_r-500.25_policy'
+    pattern = file_name + "*_policy"
+    model_files = glob.glob(os.path.join(models_path, pattern))
+
+    if model_files:
+
+        def get_episode_num(filepath):
+            filename = os.path.basename(filepath)
+            match = re.search(file_name + r"(\d+)_r", filename)
+            if match:
+                return int(match.group(1))
+            return -1
+
+        model_files.sort(key=get_episode_num, reverse=True)
+        latest_model_path = model_files[0].replace("_policy", "")
+
+        print(f"Loading latest existing agent: {os.path.basename(latest_model_path)}")
+        agent.load(latest_model_path)
+
+        # Extract episode number to continue training from
+        ep_match = re.search(
+            file_name + r"(\d+)_r", os.path.basename(latest_model_path)
+        )
+        if ep_match:
+            episode_num = int(ep_match.group(1)) + 1
+        else:
+            episode_num = 0
+
+    else:
+        episode_num = 0
+    print(f"Starting/Resuming at Episode Num: {episode_num}")
     agent_num = 0
     if os.path.exists(models_path + "/" + file_name + str(agent_num) + "_policy"):
         print("Loading Existing agent")
@@ -142,7 +179,6 @@ def main():
 
     episode_reward = 0
     episode_timesteps = 0
-    episode_num = 0
 
     # Create mp pipes
     num_processes = policy.num_deltas
@@ -191,6 +227,19 @@ def main():
                 [[episode_reward, episode_reward / float(episode_timesteps)]]
             )
         else:
+            results_file = (
+                results_path
+                + "/"
+                + str(file_name)
+                + rand_name
+                + "seed"
+                + str(seed)
+                + ".npy"
+            )
+            if os.path.exists(results_file):
+                res = np.load(results_file)
+            else:
+                res = np.empty((0, 2))  # Initialize an empty 2-column array
             new_res = np.array(
                 [[episode_reward, episode_reward / float(episode_timesteps)]]
             )
@@ -204,9 +253,17 @@ def main():
         )
 
         # Evaluate episode
-        if (episode_num + 1) % eval_freq == 0:
+        if (episode_num) % eval_freq == 0:
             if save_model:
-                agent.save(models_path + "/" + str(file_name) + str(episode_num))
+                reward_str = (
+                    f"r{(episode_reward / float(episode_timesteps)):.2f}".replace(
+                        ".", "-"
+                    )
+                )
+                save_path = os.path.join(
+                    models_path, f"{file_name}{episode_num}_{reward_str}"
+                )
+                agent.save(save_path)
 
         episode_num += 1
 

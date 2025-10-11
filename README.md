@@ -25,10 +25,9 @@ ros2 launch scout_gazebo gazebo.launch.py
 
 ## TODO
 
-1. Finish RL gait pipeline for pybullet
-2. Add noise to sensors (Low priority)
-3. Fix extra sensors (Low priority)
-4. Test and remove unneeded funcs in scout_gym_env.py
-5. Better vel constraints to motors, possible forward reward cap
-6. Only one foot contact is used. Inspect this issue
-7. Improve speed of RL Loop (IMP)
+1. Add noise to sensors (Low priority)
+2. Fix extra sensors (Low priority)
+3. Test and remove unneeded funcs in scout_gym_env.py
+4. Better vel constraints to motors, possible forward reward cap
+4. Only one foot contact is used. Inspect this issue
+6. Improve speed of RL Loop (IMP)

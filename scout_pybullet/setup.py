@@ -8,7 +8,7 @@ this_dir = Path(__file__).parent
 requirements_path = this_dir / "requirements.txt"
 if requirements_path.exists():
     with open(requirements_path) as f:
-        install_requires = ([line.strip() for line in f if line.strip()],)
+        install_requires = [line.strip() for line in f if line.strip()]
 
 setup(
     name=package_name,
@@ -25,6 +25,10 @@ setup(
     description="Scout RL Pybullet Sim",
     license="BSD",
     entry_points={
-        "console_scripts": [],
+        "console_scripts": [
+            "train = scout_pybullet.training.train:main",
+            "eval = scout_pybullet.training.eval:main",
+            "env_test = scout_pybullet.training.env_test:main",
+        ],
     },
 )

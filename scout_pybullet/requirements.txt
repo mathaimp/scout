@@ -1,3 +1,5 @@
 pybullet
 numpy
 gymnasium
+matplotlib
+colcon-common-extensions

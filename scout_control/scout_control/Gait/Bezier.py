@@ -2,7 +2,7 @@ import numpy as np
 import math
 
 from numpy.typing import NDArray
-from scout_pybullet.Kinematics.LieAlgebra import TransToRp
+from scout_control.Kinematics.LieAlgebra import TransToRp
 import copy
 from typing import List, OrderedDict, Tuple, Optional
 

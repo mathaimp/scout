@@ -17,7 +17,7 @@ import math
 import re
 import numpy as np
 from pybullet_utils.bullet_client import BulletClient
-from scout_pybullet.Kinematics.ScoutKinematics import ScoutModel
+from scout_control.Kinematics.ScoutKinematics import ScoutModel
 from ament_index_python.packages import get_package_share_directory
 import os
 from numpy.typing import NDArray

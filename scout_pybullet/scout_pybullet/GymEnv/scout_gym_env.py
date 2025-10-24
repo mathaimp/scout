@@ -23,8 +23,8 @@ from scout_pybullet import scout
 import pybullet_utils.bullet_client as bullet_client
 from gymnasium.envs.registration import register
 from scout_pybullet.GymEnv.helpers.heightfield import HeightField
-from scout_pybullet.Controllers.BezierController import BezierStepper
-import scout_pybullet.Kinematics.LieAlgebra as LA
+from scout_control.Controllers.BezierController import BezierStepper
+import scout_control.Kinematics.LieAlgebra as LA
 from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomizer
 from ament_index_python.packages import get_package_share_directory
 from typing import Optional, List

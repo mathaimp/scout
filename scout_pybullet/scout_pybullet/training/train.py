@@ -4,9 +4,9 @@ import numpy as np
 from ament_index_python.packages import get_package_prefix
 
 from scout_pybullet.GymEnv.scout_bezier_env import scoutBezierEnv
-from scout_pybullet.Kinematics.ScoutKinematics import ScoutModel
-from scout_pybullet.Gait.Bezier import BezierGait
-from scout_pybullet.Controllers.BezierController import BezierStepper
+from scout_control.Kinematics.ScoutKinematics import ScoutModel
+from scout_control.Gait.Bezier import BezierGait
+from scout_control.Controllers.BezierController import BezierStepper
 from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomizer
 
 from scout_pybullet.Agents.ars import ARSAgent, Normalizer, Policy, ParallelWorker

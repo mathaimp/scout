@@ -3,8 +3,8 @@
 import numpy as np
 from typing import List
 from numpy.typing import NDArray
-from scout_pybullet.Kinematics.LegKinematics import LegIK, LegType
-from scout_pybullet.Kinematics.LieAlgebra import (
+from scout_control.Kinematics.LegKinematics import LegIK, LegType
+from scout_control.Kinematics.LieAlgebra import (
     RpToTrans,
     TransToRp,
     TransInv,

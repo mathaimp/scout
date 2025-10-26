@@ -17,8 +17,6 @@ setup(
     description="Control Algorithms for Scout",
     license="BSD",
     entry_points={
-        "console_scripts": [
-            "switch_movement = scout_control.switch_movement:main"
-        ],
+        "console_scripts": [],
     },
 )

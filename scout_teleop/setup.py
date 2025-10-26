@@ -17,9 +17,6 @@ setup(
     description="Teleop Control for Scout",
     license="BSD",
     entry_points={
-        "console_scripts": [
-            "joy_node = scout_teleop.joy_node:main",
-            "key_listener = scout_teleop.key_listener:main",
-        ],
+        "console_scripts": [],
     },
 )

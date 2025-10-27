@@ -1,10 +1,10 @@
-# motion type: Go, Stop
+# motion type: Go:True, Stop:False
 # Joystick A
-string motion
+bool motion
 
-# movement type: Stepping, Viewing
+# movement type: Stepping:True, Viewing:False
 # Depends on if any of the velocity vals are non-zero.
-string movement
+bool movement
 
 # linear velocity
 # joystick Left Stick

@@ -17,6 +17,8 @@ setup(
     description="Teleop Control for Scout",
     license="BSD",
     entry_points={
-        "console_scripts": [],
+        "console_scripts": [
+            "teleop_node = scout_teleop.teleop_node:main"
+        ],
     },
 )

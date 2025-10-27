@@ -17,6 +17,9 @@ setup(
     description="Control Algorithms for Scout",
     license="BSD",
     entry_points={
-        "console_scripts": [],
+        "console_scripts": [
+            "scout_pybullet = scout_control.Interfaces.scout_pybullet:main",
+            "switch_movement = scout_control.switch_movement:main",
+        ],
     },
 )

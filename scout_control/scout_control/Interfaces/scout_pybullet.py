@@ -58,7 +58,7 @@ class ScoutCommander(Node):
         # load scout environment and helpers
         self.load_scout()
 
-        # ROS2 time initialization
+        # time initialization
         self.time = self.get_clock().now()
         self.control_hz = 600.0
         self.create_timer(1.0 / self.control_hz, self.move)

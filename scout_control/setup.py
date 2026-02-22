@@ -22,6 +22,7 @@ setup(
     entry_points={
         "console_scripts": [
             "scout_pybullet = scout_control.Interfaces.scout_pybullet:main",
+            "scout_gazebo = scout_control.Interfaces.scout_gazebo:main",
             "switch_movement = scout_control.switch_movement:main",
         ],
     },

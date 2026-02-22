@@ -29,7 +29,6 @@ from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomize
 from ament_index_python.packages import get_package_share_directory
 from typing import Optional, List
 
-
 NUM_SUBSTEPS = 5
 NUM_MOTORS = 12
 MOTOR_ANGLE_OBSERVATION_INDEX = 0
@@ -402,7 +401,7 @@ class scoutGymEnv(gym.Env):
             nearVal=0.1,
             farVal=100.0,
         )
-        (_, _, px, _, _) = self._pybullet_client.getCameraImage(
+        _, _, px, _, _ = self._pybullet_client.getCameraImage(
             width=RENDER_WIDTH,
             height=RENDER_HEIGHT,
             renderer=self._pybullet_client.ER_BULLET_HARDWARE_OPENGL,
@@ -539,7 +538,7 @@ class scoutGymEnv(gym.Env):
         # print("ROLL: {} \t PITCH: {}".format(obs[0], obs[1]))
 
         # penalty for nonzero acc(z)
-        shake_reward = -abs(obs[4])
+        shake_reward = -abs(obs[7])
 
         # penalty for nonzero rate (x,y,z)
         rate_reward = -(abs(obs[2]) + abs(obs[3]))

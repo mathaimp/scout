@@ -89,7 +89,7 @@ def ParallelWorker(
             delta = payload[3]
             desired_velocity = payload[4]
             desired_rate = payload[5]
-            state = env.reset(
+            state, _ = env.reset(
                 options={
                     "desired_velocity": desired_velocity,
                     "desired_rate": desired_rate,
@@ -127,7 +127,7 @@ def ParallelWorker(
             TGP = payload[6]
             smach = payload[7]
             scout = payload[8]
-            state = env.reset()
+            state, _ = env.reset()
             sum_rewards = 0.0
             timesteps = 0
             terminated = False
@@ -395,6 +395,7 @@ class ARSAgent:
         self.action_dim = self.policy.action_dim
         self.env = env
         self.max_action = float(self.env.action_space.high[0])
+        self.signal_size = 10.0
         self.successes = 0
         self.phase = 0
         self.desired_velocity = 0.5
@@ -420,7 +421,12 @@ class ARSAgent:
     # Deploy Policy in one direction over one whole episode
     # DO THIS ONCE PER ROLLOUT OR DURING DEPLOYMENT
     def deploy(self, direction: Optional[str] = None, delta: float = 0.0) -> float:
-        state = self.env.reset(self.desired_velocity, self.desired_rate)
+        state, _ = self.env.reset(
+            options={
+                "desired_velocity": self.desired_velocity,
+                "desired_rate": self.desired_rate,
+            }
+        )
         sum_rewards = 0.0
         timesteps = 0
         terminated = False
@@ -428,18 +434,29 @@ class ARSAgent:
         while not terminated and not truncated:
             self.normalizer.observe(state)
             # Normalize State
+            contacts = state[-4:].copy()
             state = self.normalizer.normalize(state)
+            state[-4:] = contacts
             action = self.policy.evaluate(state, delta, direction)
-            # Clip action between +-1 for execution in env
-            for a in range(len(action)):
-                action[a] = np.clip(action[a], -self.max_action, self.max_action)
+            # Clip action between +-10 for execution in env
+            action = np.clip(
+                action,
+                -self.max_action * self.signal_size,
+                self.max_action * self.signal_size,
+            )
             state, reward, terminated, truncated, _ = self.env.step(action)
-            # Clip reward between -1 and 1 to prevent outliers from
+            # Clip reward between -10 and 10 to prevent outliers from
             # distorting weights
-            reward = np.clip(reward, -self.max_action, self.max_action)
+            reward = np.clip(
+                reward,
+                -self.max_action * self.signal_size,
+                self.max_action * self.signal_size,
+            )
             sum_rewards += reward
             timesteps += 1
             # Divide rewards by timesteps for reward-per-step + exp survive rwd
+        if terminated and not truncated:
+            sum_rewards -= 100.0
         return (sum_rewards + timesteps**cum_dt_exp) / timesteps
 
     # Deploy Policy in one direction over one whole episode
@@ -447,7 +464,7 @@ class ARSAgent:
     def deployTG(
         self, direction: Optional[str] = None, delta: float = 0.0
     ) -> Tuple[float, int]:
-        state = self.env.reset()
+        state, _ = self.env.reset()
         sum_rewards = 0.0
         timesteps = 0
         terminated = False

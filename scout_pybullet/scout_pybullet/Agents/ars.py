@@ -4,6 +4,8 @@ import numpy as np
 from numpy.typing import NDArray
 import copy
 from scout_pybullet.utils.gui import GUI
+from scout_pybullet.GymEnv.scout_bezier_env import scoutBezierEnv
+from scout_pybullet.GymEnv.helpers.scout_env_randomizer import ScoutEnvRandomizer
 
 np.random.seed(0)
 
@@ -37,8 +39,23 @@ P_yaw = 5.0
 cum_dt_exp = 0.0
 
 
-def ParallelWorker(childPipe, env, nb_states: int) -> None:
+def ParallelWorker(
+    childPipe, height_field: bool, contacts: bool, randomize: bool
+) -> None:
     """Function to deploy multiple ARS agents in parallel"""
+    if randomize:
+        env_randomizer = ScoutEnvRandomizer()
+    else:
+        env_randomizer = None
+
+    env = scoutBezierEnv(
+        render=False,
+        on_rack=False,
+        height_field=height_field,
+        draw_foot_path=False,
+        contacts=contacts,
+        env_randomizer=env_randomizer,
+    )
     # nb_states = env.observation_space.shape[0]
     # common normalizer
     # normalizer = Normalizer(nb_states) # Now passed from main process
@@ -132,10 +149,10 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
                 state = env.return_state()
                 # normalizer.observe(state) # Observer is now only called in the main agent process
                 # NOTE: Don't normalize contacts - must stay 0/1
+                contacts = state[-4:].copy()
                 state = normalizer.normalize(state)
+                state[-4:] = contacts
                 action = policy.evaluate(state, delta, direction)
-
-                contacts = state[-4:]
 
                 action = np.tanh(action)
 

@@ -193,10 +193,15 @@ def main():
         childPipes.append(childPipe)
 
     # Start multiprocessing
-    # Start multiprocessing
     for proc_num in range(num_processes):
         p = mp.Process(
-            target=ParallelWorker, args=(childPipes[proc_num], env, state_dim)
+            target=ParallelWorker,
+            args=(
+                childPipes[proc_num],
+                height_field,
+                contacts,
+                (env_randomizer is not None),
+            ),
         )
         p.start()
         processes.append(p)

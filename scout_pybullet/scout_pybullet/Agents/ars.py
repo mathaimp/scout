@@ -1,5 +1,5 @@
 import pickle
-from typing import Optional, List, Tuple, Any, Union
+from typing import Optional, List, Tuple, Any
 import numpy as np
 from numpy.typing import NDArray
 import copy
@@ -41,7 +41,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
     """Function to deploy multiple ARS agents in parallel"""
     # nb_states = env.observation_space.shape[0]
     # common normalizer
-    normalizer = Normalizer(nb_states)
+    # normalizer = Normalizer(nb_states) # Now passed from main process
     _, _ = env.reset()
     n = 0
     while True:
@@ -61,7 +61,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
             # Payloads received by parent in ARSAgent.train()
             # [0]: normalizer, [1]: policy, [2]: direction, [3]: delta
             # we use local normalizer so no need for [0] (optional)
-            # normalizer = payload[0]
+            normalizer = payload[0]
             policy = payload[1]
             direction = payload[2]
             delta = payload[3]
@@ -73,7 +73,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
             terminated = False
             truncated = False
             while not terminated and not truncated:
-                normalizer.observe(state)
+                # normalizer.observe(state) # Observer is now only called in the main agent process
                 # Normalize State
                 state = normalizer.normalize(state)
                 action = policy.evaluate(state, delta, direction)
@@ -91,7 +91,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
             # [0]: normalizer, [1]: policy, [2]: direction, [3]: delta
             # [4]: desired_velocity, [5]: desired_rate, [6]: Trajectory Gen
             # we use local normalizer so no need for [0] (optional)
-            # normalizer = payload[0]
+            normalizer = payload[0]
             policy = payload[1]
             direction = payload[2]
             delta = payload[3]
@@ -130,7 +130,7 @@ def ParallelWorker(childPipe, env, nb_states: int) -> None:
 
                 # Read UPDATED state based on controls and phase
                 state = env.return_state()
-                normalizer.observe(state)
+                # normalizer.observe(state) # Observer is now only called in the main agent process
                 # NOTE: Don't normalize contacts - must stay 0/1
                 state = normalizer.normalize(state)
                 action = policy.evaluate(state, delta, direction)
@@ -606,7 +606,7 @@ class ARSAgent:
         # When sorting, take the max between the reward for +- disturbance
         sorted_rollouts = sorted(
             unsorted_rollouts,
-            key=lambda _: max(unsorted_rollouts[0], unsorted_rollouts[1]),
+            key=lambda rollout: max(rollout[0], rollout[1]),
             reverse=True,
         )
 
@@ -706,7 +706,7 @@ class ARSAgent:
             for k, (r_pos, r_neg) in enumerate(zip(positive_rewards, negative_rewards))
         }
         indeces = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)[
-            : self.policy.num_deltas
+            : self.policy.num_best_deltas
         ]
         # print("INDECES: ", indeces)
         rollouts = [

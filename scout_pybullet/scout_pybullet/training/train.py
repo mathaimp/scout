@@ -201,6 +201,7 @@ def main():
                 height_field,
                 contacts,
                 (env_randomizer is not None),
+                seed + proc_num,
             ),
         )
         p.start()

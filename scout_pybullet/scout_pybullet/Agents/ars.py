@@ -40,9 +40,14 @@ cum_dt_exp = 0.0
 
 
 def ParallelWorker(
-    childPipe, height_field: bool, contacts: bool, randomize: bool
+    childPipe,
+    height_field: bool,
+    contacts: bool,
+    randomize: bool,
+    worker_seed: int,
 ) -> None:
     """Function to deploy multiple ARS agents in parallel"""
+    np.random.seed(worker_seed)
     if randomize:
         env_randomizer = ScoutEnvRandomizer()
     else:
@@ -84,7 +89,12 @@ def ParallelWorker(
             delta = payload[3]
             desired_velocity = payload[4]
             desired_rate = payload[5]
-            state = env.reset(desired_velocity, desired_rate)
+            state = env.reset(
+                options={
+                    "desired_velocity": desired_velocity,
+                    "desired_rate": desired_rate,
+                }
+            )
             sum_rewards = 0.0
             timesteps = 0
             terminated = False

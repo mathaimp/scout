@@ -85,11 +85,15 @@ class ScoutCommander(Node):
         self.T_bf0 = self.scout.WorldToFoot
         self.T_bf = copy.deepcopy(self.T_bf0)
 
+        # time initialization
+        self.time = self.get_clock().now()
+        self.control_hz = 600.0
+        self.dt = 1.0 / self.control_hz
         self.bzg = BezierGait()
 
         if self.Agent:
             self.load_scout(contacts)
-        # cmd_cb from mini_cmd topic
+
         self.sub_cmd = self.create_subscription(ScoutCmd, "cmd", self.cmd_cb, 10)
         self.sub_ib = self.create_subscription(InputButtons, "buttons", self.ib_cb, 10)
 
@@ -101,10 +105,7 @@ class ScoutCommander(Node):
             Float64MultiArray, "/gazebo_joint_controller/commands", 1
         )
 
-        # time initialization
-        self.time = self.get_clock().now()
-        self.control_hz = 600.0
-        self.create_timer(1.0 / self.control_hz, self.move)
+        self.create_timer(self.dt, self.move)
 
         self.get_logger().info("READY TO GO!")
 

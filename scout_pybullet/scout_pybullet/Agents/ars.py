@@ -108,8 +108,8 @@ def ParallelWorker(
                 # for a in range(len(action)):
                 #     action[a] = np.clip(action[a], -max_action, max_action)
                 state, reward, terminated, truncated, _ = env.step(action)
-                reward = max(min(reward, 1), -1)
-                sum_rewards += reward
+                reward = np.clip(reward, -10.0, 10.0)
+                sum_rewards += reward + 0.01
                 timesteps += 1
             childPipe.send([sum_rewards])
             continue

@@ -374,7 +374,7 @@ class Normalizer:
         to normalize
         """
         state_mean = self.mean
-        state_std = np.sqrt(self.var)
+        state_std = np.sqrt(self.var) + 1e-8
         return (states - state_mean) / state_std
 
 

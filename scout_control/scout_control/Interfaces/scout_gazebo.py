@@ -27,7 +27,7 @@ YAW_SCALE = 1.5
 # AGENT PARAMS
 CD_SCALE = 0.05
 SLV_SCALE = 0.05
-RESIDUALS_SCALE = 0.03
+RESIDUALS_SCALE = 0.015
 Z_SCALE = 0.05
 # Filter actions
 alpha = 0.7
@@ -36,7 +36,7 @@ actions_to_filter = 14
 
 
 class ScoutCommander(Node):
-    def __init__(self, Agent=True, contacts=False):
+    def __init__(self, Agent=False, contacts=False):
         super().__init__("scout_commander")
 
         # Agent
@@ -87,7 +87,7 @@ class ScoutCommander(Node):
 
         # time initialization
         self.time = self.get_clock().now()
-        self.control_hz = 600.0
+        self.control_hz = 100.0
         self.dt = 1.0 / self.control_hz
         self.bzg = BezierGait()
 

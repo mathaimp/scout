@@ -1,0 +1,38 @@
+[workspace]
+authors = ["Mathai Mathew <49433106+mathewp88@users.noreply.github.com>"]
+channels = ["robostack-jazzy", "conda-forge"]
+name = "scout"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[tasks]
+build = {cmd = 'bash -c "cd ../.. && colcon build --symlink-install"', inputs = ["."]}
+
+[dependencies]
+ros-jazzy-ros-base = ">=0.11.0,<0.12"
+colcon-common-extensions = ">=0.3.0,<0.4"
+setuptools = "<=58.2.0"
+ros-jazzy-joint-state-publisher = ">=2.4.0,<3"
+ros-jazzy-robot-state-publisher = ">=3.3.3,<4"
+ros-jazzy-joint-state-publisher-gui = ">=2.4.0,<3"
+ros-jazzy-xacro = ">=2.0.11,<3"
+ros-jazzy-tf2-ros = ">=0.36.8,<0.37"
+ros-jazzy-ament-cmake-auto = ">=2.5.3,<3"
+compilers = ">=1.11.0,<2"
+pkg-config = ">=0.29.2,<0.30"
+cmake = "<4"
+ros-jazzy-rviz2 = ">=14.1.7,<15"
+ros-jazzy-ros2-controllers = ">=4.20.0,<5"
+ros-jazzy-ros2-control = ">=4.25.0,<5"
+ros-jazzy-ros-gz-sim = ">=1.0.7,<2"
+ros-jazzy-gz-ros2-control = ">=1.2.10,<2"
+ros-jazzy-ros-gz-bridge = ">=1.0.7,<2"
+ros-jazzy-ros-gz-image = ">=1.0.7,<2"
+ros-jazzy-joy = ">=3.3.0,<4"
+
+[activation]
+scripts = ["../../install/setup.sh"]
+
+[activation.env]
+GZ_SIM_SYSTEM_PLUGIN_PATH = "${PIXI_PROJECT_ROOT}/.pixi/envs/default/lib"
+

@@ -1,6 +1,10 @@
 <mujoco model="scout">
   <compiler angle="radian" meshdir="../meshes"/>
 
+<default>
+  <joint damping="0.1" armature="0.01"/>
+</default>
+
 <asset>
     <mesh name="MAINBODY"            file="OpenQuadruped/MAINBODY.stl"/>
     <mesh name="Battery"             file="OpenQuadruped/Battery.stl"/>
@@ -56,7 +60,8 @@
           <joint name="motor_front_left_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
-          <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" mesh="LEFT_FOOT"/>
+          <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0"  mesh="LEFT_FOOT"/>
+          <geom type="sphere" size="0.019" pos="-0.007 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
         </body>
       </body>
     </body>
@@ -75,7 +80,8 @@
           <joint name="motor_front_right_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
-          <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" mesh="RIGHT_FOOT"/>
+          <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="RIGHT_FOOT"/>
+          <geom type="sphere" size="0.019" pos="-0.005 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
         </body>
       </body>
     </body>
@@ -94,7 +100,8 @@
           <joint name="motor_back_left_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
-          <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" mesh="LEFT_FOOT"/>
+          <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="LEFT_FOOT"/>
+          <geom type="sphere" size="0.019" pos="-0.007 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
         </body>
       </body>
     </body>
@@ -113,10 +120,98 @@
           <joint name="motor_back_right_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
-          <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" mesh="RIGHT_FOOT"/>
+          <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="RIGHT_FOOT"/>
+          <geom type="sphere" size="0.019" pos="-0.005 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
         </body>
       </body>
     </body>
     </body>
   </worldbody>
+
+  <actuator>
+
+    <position
+        name="fl_hip"
+        joint="motor_front_left_hip"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="fl_upper"
+        joint="motor_front_left_upper_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="fl_lower"
+        joint="motor_front_left_lower_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="fr_hip"
+        joint="motor_front_right_hip"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="fr_upper"
+        joint="motor_front_right_upper_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="fr_lower"
+        joint="motor_front_right_lower_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="bl_hip"
+        joint="motor_back_left_hip"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="bl_upper"
+        joint="motor_back_left_upper_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="bl_lower"
+        joint="motor_back_left_lower_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="br_hip"
+        joint="motor_back_right_hip"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="br_upper"
+        joint="motor_back_right_upper_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+
+    <position
+        name="br_lower"
+        joint="motor_back_right_lower_leg"
+        kp="40"
+        inheritrange="1"
+        forcerange="-3.5 3.5"/>
+  </actuator>
 </mujoco>

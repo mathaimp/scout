@@ -1,0 +1,29 @@
+<mujoco>
+    <include file="../scout.xml"/>
+
+    <asset>
+        <texture
+            name="grid"
+            type="2d"
+            builtin="checker"
+            rgb1="0.2 0.3 0.4"
+            rgb2="0.1 0.2 0.3"
+            width="512"
+            height="512"/>
+
+        <material
+            name="grid"
+            texture="grid"
+            texrepeat="10 10"
+            reflectance="0.2"/>
+    </asset>
+
+    <worldbody>
+        <geom
+            name="floor"
+            type="plane"
+            size="20 20 0.1"
+            material="grid"
+            friction="1.0 0.05 0.01"/>
+    </worldbody>
+</mujoco>

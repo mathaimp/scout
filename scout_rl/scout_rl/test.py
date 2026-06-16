@@ -1,14 +1,12 @@
 import mujoco
 import mujoco.viewer
+from pathlib import Path
 
-# 1. Load the clean, native MuJoCo XML file you saved
-model = mujoco.MjModel.from_xml_path("scout_mujoco.xml")
+ROOT = Path(__file__).resolve().parent
+
+model = mujoco.MjModel.from_xml_path(str(ROOT / "assets" / "worlds" / "plane.xml"))
+
 data = mujoco.MjData(model)
 
-print("--- MuJoCo Model Loaded Successfully ---")
-print("Robot Model Name:", model.names)
-print("Total Active Visual Meshes (Group 1):", model.nmesh)
-
-# 2. Launch the interactive viewer
-# Because of the <visual> tags we set up, it will display only your STLs by default!
+mujoco.mj_forward(model, data)
 mujoco.viewer.launch(model, data)

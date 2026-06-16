@@ -36,3 +36,7 @@ scripts = ["../../install/setup.sh"]
 [activation.env]
 GZ_SIM_SYSTEM_PLUGIN_PATH = "${PIXI_PROJECT_ROOT}/.pixi/envs/default/lib"
 
+[pypi-dependencies]
+jax = { version = ">=0.7.1, <0.8", extras = ["cuda12"] }
+mujoco-mjx = { version = ">=3.9.0, <4", extras = ["warp"] }
+

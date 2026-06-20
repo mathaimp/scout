@@ -15,6 +15,13 @@ NUM_FEET = 4
 QPOS_JOINT_START = 7  # index where joint angles begin in qpos
 QVEL_JOINT_START = 6  # index where joint vels begin in qvel
 
+SENSOR_DIM_GYRO = 3
+SENSOR_DIM_ACCEL = 3
+SENSOR_DIM_ORI = 4
+SENSOR_DIM_LINVEL = 3
+SENSOR_DIM_FOOT_FORCE = 3
+SENSOR_DIM_FOOT_LINVEL = 3
+
 # Sensor names
 GYRO_SENSOR = "gyro"
 ACCELEROMETER_SENSOR = "accelerometer"
@@ -25,6 +32,13 @@ FOOT_FORCE_SENSORS = [
     "fr_foot_force",
     "bl_foot_force",
     "br_foot_force",
+]
+
+FOOT_LINVEL_SENSORS = [
+    "fl_foot_linvel",
+    "fr_foot_linvel",
+    "bl_foot_linvel",
+    "br_foot_linvel",
 ]
 
 # Foot geoms and sites

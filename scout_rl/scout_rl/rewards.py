@@ -94,16 +94,15 @@ def feet_air_time(
 def feet_slip(
     data: mjx.Data,
     foot_contacts: jax.Array,
-    foot_site_ids: jax.Array,
+    foot_linvel_idx: jax.Array,
 ) -> jax.Array:
     """Penalty for feet sliding on the ground.
 
-    Foot velocity while in contact should be near zero.
+    Foot xy velocity in world frame while in contact should be zero.
     """
-    foot_vel = jp.array(
-        [jp.linalg.norm(data.site_xvelp[site_id][:2]) for site_id in foot_site_ids]
-    )
-    return jp.sum(foot_vel * foot_contacts)
+    foot_vels = data.sensordata[foot_linvel_idx]  # (4, 3)
+    foot_vel_norms = jp.linalg.norm(foot_vels[:, :2], axis=-1)  # (4,)
+    return jp.sum(foot_vel_norms * foot_contacts)
 
 
 def joint_limits(

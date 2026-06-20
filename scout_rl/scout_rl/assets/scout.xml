@@ -152,6 +152,11 @@
     <force name="fr_foot_force" site="fr_foot_site"/>
     <force name="bl_foot_force" site="bl_foot_site"/>
     <force name="br_foot_force" site="br_foot_site"/>
+    <!-- foot velocities -->
+    <framelinvel name="fl_foot_linvel" objtype="site" objname="fl_foot_site"/>
+    <framelinvel name="fr_foot_linvel" objtype="site" objname="fr_foot_site"/>
+    <framelinvel name="bl_foot_linvel" objtype="site" objname="bl_foot_site"/>
+    <framelinvel name="br_foot_linvel" objtype="site" objname="br_foot_site"/>
   </sensor>
 
   <actuator>

@@ -11,3 +11,4 @@
 !.pixi/config.toml
 # Mujoco
 MUJOCO_LOG.TXT
+MJDATA.TXT

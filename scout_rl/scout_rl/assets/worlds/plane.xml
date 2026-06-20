@@ -24,6 +24,8 @@
             type="plane"
             size="20 20 0.1"
             material="grid"
-            friction="1.0 0.05 0.01"/>
+            friction="1.0 0.05 0.01"
+            contype="1"
+         conaffinity="2"/>
     </worldbody>
 </mujoco>

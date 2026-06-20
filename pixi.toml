@@ -35,6 +35,8 @@ scripts = ["../../install/setup.sh"]
 
 [activation.env]
 GZ_SIM_SYSTEM_PLUGIN_PATH = "${PIXI_PROJECT_ROOT}/.pixi/envs/default/lib"
+TERM = "xterm-256color"
+XLA_FLAGS = '--xla_gpu_triton_gemm_any=true'
 
 [pypi-dependencies]
 jax = { version = ">=0.7.1, <0.8", extras = ["cuda12"] }

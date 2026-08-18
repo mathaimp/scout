@@ -21,6 +21,20 @@ def get_gyro(data: mjx.Data, gyro_idx: jax.Array) -> jax.Array:
     return data.sensordata[gyro_idx]
 
 
+def get_local_linvel(
+    data: mjx.Data, imu_site_id: int, linvel_idx: jax.Array
+) -> jax.Array:
+    """Base-frame linear velocity from the IMU site. Shape (3,).
+
+    The framelinvel sensor measures the site velocity in world axes;
+    rotating it by the site orientation gives body-frame (forward,
+    lateral, vertical) velocity for command tracking.
+    """
+    rot = data.site_xmat[imu_site_id].reshape(3, 3)
+    world_vel = data.sensordata[linvel_idx]
+    return rot.T @ world_vel
+
+
 def get_joint_pos(data: mjx.Data, stand_pose: jax.Array) -> jax.Array:
     """Joint positions relative to stand pose. Shape (12,).
 

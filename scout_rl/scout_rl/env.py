@@ -16,7 +16,7 @@ from scout_rl import commands as cmd_fn
 # Fixes for warp wierdness with cuda and numpy over 1.24
 np.bool = np.bool_
 
-# TODO: fix linvel in reward, random unused sensor measurement in step
+# TODO: unused sensors (accelerometer, orientation)
 
 
 class ScoutEnv:
@@ -37,6 +37,16 @@ class ScoutEnv:
             self._mj_model,
             impl="warp",
             graph_mode=mjxw.types.GraphMode.WARP_STAGED,
+        )
+
+        # data template: allocate once and reuse in reset — calling
+        # mjx.make_data inside a traced step leaks tracers through the
+        # warp allocation cache
+        self._reset_data = mjx.make_data(
+            self._mj_model,
+            impl="warp",
+            naconmax=self._naconmax,
+            njmax=self._njmax,
         )
 
         # look up IDs
@@ -113,18 +123,24 @@ class ScoutEnv:
         # ctrl: hold stand pose so actuators don't fight reset
         ctrl = self._cfg.stand_pose
 
-        # build mjx data
-        data = mjx.make_data(
-            self._mj_model,
-            impl="warp",
-            naconmax=self._naconmax,
-            njmax=self._njmax,
-        )
-        data = data.replace(qpos=qpos, qvel=qvel, ctrl=ctrl)
+        # build mjx data from the pre-allocated template
+        data = self._reset_data.replace(qpos=qpos, qvel=qvel, ctrl=ctrl)
         data = mjx.forward(self._mjx_model, data)
 
         # sample command
         command = cmd_fn.sample_command(rng_cmd, self._cfg)
+
+        # initial obs
+        observation = obs_fn.get_obs(
+            data=data,
+            command=command,
+            last_action=jp.zeros(C.NUM_ACTUATORS),
+            stand_pose=self._cfg.stand_pose,
+            imu_site_id=self._imu_site_id,
+            gyro_idx=self._gyro_idx,
+            foot_force_idx=self._foot_force_idx,
+            contact_threshold=self._cfg.contact_threshold,
+        )
 
         # info
         info = {
@@ -134,19 +150,10 @@ class ScoutEnv:
             "step": jp.zeros((), dtype=jp.int32),
             "feet_air_time": jp.zeros(C.NUM_FEET),
             "last_contact": jp.zeros(C.NUM_FEET, dtype=bool),
+            "truncation": jp.zeros((), dtype=bool),
+            # placeholder so info trees match for brax-style auto-reset
+            "final_observation": observation,
         }
-
-        # initial obs
-        observation = obs_fn.get_obs(
-            data=data,
-            command=command,
-            last_action=info["last_action"],
-            stand_pose=self._cfg.stand_pose,
-            imu_site_id=self._imu_site_id,
-            gyro_idx=self._gyro_idx,
-            foot_force_idx=self._foot_force_idx,
-            contact_threshold=self._cfg.contact_threshold,
-        )
 
         return State(
             data=data,
@@ -182,6 +189,11 @@ class ScoutEnv:
             state.info["feet_air_time"] + self._cfg.control_dt
         ) * ~foot_contacts.astype(bool)
 
+        # swing duration at the moment of touchdown: air time accumulated
+        # in previous steps plus the control step that just elapsed
+        # (feet_air_time above is already zeroed by this step's contact)
+        air_time_at_contact = state.info["feet_air_time"] + self._cfg.control_dt
+
         # observation
         observation = obs_fn.get_obs(
             data=data,
@@ -203,7 +215,9 @@ class ScoutEnv:
 
         # rewards
         gyro = data.sensordata[self._gyro_idx]
-        local_linvel = data.sensordata[self._linvel_idx]
+        local_linvel = obs_fn.get_local_linvel(
+            data, self._imu_site_id, self._linvel_idx
+        )
 
         rewards = {
             "tracking_lin_vel": rew_fn.tracking_lin_vel(
@@ -215,7 +229,9 @@ class ScoutEnv:
             "torques": rew_fn.torques(data),
             "action_rate": rew_fn.action_rate(action, state.info["last_action"]),
             "feet_air_time": rew_fn.feet_air_time(
-                feet_air_time, first_contact.astype(jp.float32), state.info["command"]
+                air_time_at_contact,
+                first_contact.astype(jp.float32),
+                state.info["command"],
             ),
             "feet_slip": rew_fn.feet_slip(data, foot_contacts, self._foot_linvel_idx),
             "joint_limits": rew_fn.joint_limits(
@@ -233,9 +249,12 @@ class ScoutEnv:
             * self._cfg.control_dt
         )
 
-        # update step counter and resample command
+        # update step counter, check episode end, resample command
         step = state.info["step"] + 1
-        rng, cmd_rng = jax.random.split(state.info["rng"])
+        truncation = step >= self._cfg.episode_steps
+        should_reset = done | truncation
+
+        rng, cmd_rng, reset_rng = jax.random.split(state.info["rng"], 3)
         command = cmd_fn.maybe_resample_command(
             cmd_rng, state.info["command"], step, self._cfg
         )
@@ -248,7 +267,32 @@ class ScoutEnv:
             "step": step,
             "feet_air_time": feet_air_time,
             "last_contact": foot_contacts.astype(bool),
+            "truncation": truncation,
+            "final_observation": observation,
         }
+
+        # brax-style auto-reset: on done/truncation swap in a fresh episode,
+        # but return the terminal reward/done of the finished one; terminal
+        # obs is kept in info["final_observation"] for value bootstrapping
+        reset_state = self.reset(reset_rng)
+
+        # only qpos/qvel/ctrl need swapping: mjx.step recomputes all derived
+        # fields each step, and tree-selecting the whole warp Data pytree
+        # leaks tracers through the warp buffer registry
+        def _select(reset, current):
+            return jax.lax.select(should_reset, reset, current)
+
+        data = data.replace(
+            qpos=_select(reset_state.data.qpos, data.qpos),
+            qvel=_select(reset_state.data.qvel, data.qvel),
+            ctrl=_select(reset_state.data.ctrl, data.ctrl),
+        )
+        info = jax.tree_util.tree_map(
+            lambda r, c: jax.lax.select(should_reset, r, c), reset_state.info, info
+        )
+        info["final_observation"] = observation
+        info["truncation"] = truncation
+        observation = jax.lax.select(should_reset, reset_state.obs, observation)
 
         return State(
             data=data,

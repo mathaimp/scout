@@ -111,3 +111,6 @@ JOINT_LIMITS = jp.array(
 # Physical constants
 MAX_TORQUE = 3.5  # N·m, from MJCF forcerange
 FOOT_RADIUS = 0.019  # m, sphere geom size
+
+# Command norm below this counts as "stand still" (used by reward terms)
+ZERO_CMD_THRESHOLD = 0.05

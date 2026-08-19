@@ -19,7 +19,7 @@ def maybe_resample_command(
     command: jax.Array,
     step: int,
     cfg: LocomotionConfig,
-    resample_every: int = 500,
+    resample_every: int,
 ) -> jax.Array:
     """Resample command every N steps — keeps episodes varied."""
     _, cmd_rng = jax.random.split(rng)

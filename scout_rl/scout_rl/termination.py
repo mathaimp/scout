@@ -3,13 +3,13 @@ import jax.numpy as jp
 from mujoco import mjx
 
 
-def fallen(gravity_vec: jax.Array, min_z: float = 0.5) -> jax.Array:
+def fallen(gravity_vec: jax.Array, max_tilt: float) -> jax.Array:
     """True if robot has fallen over.
 
-    gravity_vec z-component is -1.0 when upright.
-    When tilted past ~60 degrees z-component < 0.5.
+    gravity_vec z-component is -cos(tilt) — -1.0 when upright.
+    Fallen when tilted past max_tilt radians.
     """
-    return gravity_vec[2] > -min_z
+    return gravity_vec[2] > -jp.cos(max_tilt)
 
 
 def too_low(data: mjx.Data, min_height: float) -> jax.Array:
@@ -26,6 +26,9 @@ def is_done(
     data: mjx.Data,
     gravity_vec: jax.Array,
     min_height: float,
+    max_tilt: float,
 ) -> jax.Array:
     """Combine all termination conditions into single done flag."""
-    return fallen(gravity_vec) | too_low(data, min_height) | has_nan(data)
+    return (
+        fallen(gravity_vec, max_tilt) | too_low(data, min_height) | has_nan(data)
+    )

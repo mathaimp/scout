@@ -9,6 +9,7 @@ import jax.numpy as jp
 
 from scout_rl import observations as obs_fn
 from scout_rl import rewards as rew_fn
+from scout_rl import termination as term_fn
 from scout_rl.configs.walking import baseline
 from scout_rl.env import ScoutEnv
 
@@ -42,9 +43,23 @@ def check_local_linvel():
     print("local linvel frame check ok")
 
 
+def check_fallen_threshold():
+    # gravity z is -cos(tilt); fallen past cfg.max_base_tilt
+    max_tilt = baseline.max_base_tilt
+    boundary = -jp.cos(max_tilt)
+    upright = jp.array([0.0, 0.0, -1.0])
+    tilted_past = jp.array([0.0, jp.sin(max_tilt), boundary + 1e-6])
+    tilted_inside = jp.array([0.0, jp.sin(max_tilt), boundary - 1e-6])
+    assert not term_fn.fallen(upright, max_tilt)
+    assert term_fn.fallen(tilted_past, max_tilt)
+    assert not term_fn.fallen(tilted_inside, max_tilt)
+    print("fallen threshold check ok")
+
+
 def main():
     check_feet_air_time_reward()
     check_local_linvel()
+    check_fallen_threshold()
 
     env = ScoutEnv(cfg=baseline, n_envs=4 * 1024)
 

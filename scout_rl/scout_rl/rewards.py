@@ -87,7 +87,7 @@ def feet_air_time(
     )
     reward = jp.sum(air_time_clipped * first_contact)
     # zero reward when standing still
-    moving = jp.linalg.norm(command) > 0.05
+    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
     return reward * moving
 
 
@@ -129,7 +129,7 @@ def stand_still(
 
     Teaches the policy to stand still when not commanded to move.
     """
-    moving = jp.linalg.norm(command) > 0.05
+    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
     deviation = jp.sum(jp.abs(data.qpos[C.QPOS_JOINT_START :] - stand_pose))
     return deviation * ~moving
 

@@ -28,6 +28,12 @@ class ScoutEnv:
         self._mj_model = mujoco.MjModel.from_xml_path(C.SCENE_XML)
         self._mj_model.opt.timestep = cfg.physics_dt
 
+        # apply PD gains from config to the position actuators
+        # (equivalent to <position kp=... kv=...> in MJCF)
+        self._mj_model.actuator_gainprm[:, 0] = cfg.kp
+        self._mj_model.actuator_biasprm[:, 1] = -cfg.kp
+        self._mj_model.actuator_biasprm[:, 2] = -cfg.kd
+
         # MJX alloc
         self._naconmax = cfg.naconmax_per_env * n_envs
         self._njmax = cfg.njmax
@@ -211,6 +217,7 @@ class ScoutEnv:
             data=data,
             gravity_vec=gravity_vec,
             min_height=self._cfg.min_base_height,
+            max_tilt=self._cfg.max_base_tilt,
         )
 
         # rewards
@@ -225,9 +232,11 @@ class ScoutEnv:
             ),
             "tracking_ang_vel": rew_fn.tracking_ang_vel(state.info["command"], gyro),
             "orientation": rew_fn.orientation(gravity_vec),
+            "base_height": rew_fn.base_height(data.qpos, self._cfg.stand_height),
             "ang_vel_xy": rew_fn.ang_vel_xy(gyro),
             "torques": rew_fn.torques(data),
             "action_rate": rew_fn.action_rate(action, state.info["last_action"]),
+            "joint_vel": rew_fn.joint_vel(data),
             "feet_air_time": rew_fn.feet_air_time(
                 air_time_at_contact,
                 first_contact.astype(jp.float32),
@@ -256,7 +265,11 @@ class ScoutEnv:
 
         rng, cmd_rng, reset_rng = jax.random.split(state.info["rng"], 3)
         command = cmd_fn.maybe_resample_command(
-            cmd_rng, state.info["command"], step, self._cfg
+            cmd_rng,
+            state.info["command"],
+            step,
+            self._cfg,
+            self._cfg.cmd_resample_every,
         )
 
         # build new info

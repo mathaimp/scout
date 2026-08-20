@@ -4,6 +4,7 @@
 **/__pycache__/**
 **/models/**
 **/results/**
+**/logs/**
 # direnv
 .direnv
 # pixi environments
@@ -12,3 +13,4 @@
 # Mujoco
 MUJOCO_LOG.TXT
 MJDATA.TXT
+.cache/

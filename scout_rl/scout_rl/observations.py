@@ -1,7 +1,6 @@
 import jax
 import jax.numpy as jp
 from mujoco import mjx
-import scout_rl.constants as C
 
 
 def get_gravity_vector(data: mjx.Data, imu_site_id: int) -> jax.Array:
@@ -35,19 +34,6 @@ def get_local_linvel(
     return rot.T @ world_vel
 
 
-def get_joint_pos(data: mjx.Data, stand_pose: jax.Array) -> jax.Array:
-    """Joint positions relative to stand pose. Shape (12,).
-
-    Zero when at stand pose, positive/negative shows deviation.
-    """
-    return data.qpos[C.QPOS_JOINT_START :] - stand_pose
-
-
-def get_joint_vel(data: mjx.Data) -> jax.Array:
-    """Joint velocities. Shape (12,)."""
-    return data.qvel[C.QVEL_JOINT_START :]
-
-
 def get_foot_contacts(
     data: mjx.Data,
     foot_force_idx: jax.Array,
@@ -65,36 +51,41 @@ def get_obs(
     data: mjx.Data,
     command: jax.Array,
     last_action: jax.Array,
-    stand_pose: jax.Array,
     imu_site_id: int,
     gyro_idx: jax.Array,
-    foot_force_idx: jax.Array,
-    contact_threshold: float,
+    phase: jax.Array,
+    rng: jax.Array,
+    gyro_noise: float = 0.0,
+    gravity_noise: float = 0.0,
 ) -> jax.Array:
-    """Build full observation vector. Shape (49,).
+    """Build the deployable observation vector. Shape (25,).
 
-    gyro           (3)
-    gravity_vector (3)
-    joint_pos      (12)
-    joint_vel      (12)
-    foot_contacts  (4)
-    last_action    (12)
-    command        (3)
+    Every dim is measurable on the real robot (IMU + own commands):
+      gyro           (3)  body angular rate from IMU
+      gravity_vector (3)  body orientation from IMU
+      last_action    (14) most recent gait modulations
+      command        (3)  vx, vy, wz
+      gait_clock     (2)  sin/cos of the Bezier gait phase
     """
+    rng_gyro, rng_grav = jax.random.split(rng)
+
     gyro = get_gyro(data, gyro_idx)
+    gyro = gyro + gyro_noise * jax.random.normal(rng_gyro, gyro.shape)
+
     gravity = get_gravity_vector(data, imu_site_id)
-    joint_pos = get_joint_pos(data, stand_pose)
-    joint_vel = get_joint_vel(data)
-    foot_contacts = get_foot_contacts(data, foot_force_idx, contact_threshold)
+    gravity = gravity + gravity_noise * jax.random.normal(rng_grav, gravity.shape)
+    gravity = gravity / jp.linalg.norm(gravity)
+
+    clock = jp.array(
+        [jp.sin(2.0 * jp.pi * phase), jp.cos(2.0 * jp.pi * phase)]
+    )
 
     return jp.concatenate(
         [
             gyro,  # 3
             gravity,  # 3
-            joint_pos,  # 12
-            joint_vel,  # 12
-            foot_contacts,  # 4
             last_action,  # 12
             command,  # 3
+            clock,  # 2
         ]
-    )  # total: 49
+    )  # total: 23

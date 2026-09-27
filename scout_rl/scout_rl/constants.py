@@ -5,9 +5,6 @@ ROOT = Path(__file__).resolve().parent
 SCENE_XML = str(ROOT / "assets" / "worlds" / "plane.xml")
 
 # Robot structure
-ROOT_BODY = "base"
-NUM_LEGS = 4
-DOF_PER_LEG = 3
 NUM_JOINTS = 12
 NUM_ACTUATORS = 12
 NUM_FEET = 4
@@ -15,17 +12,8 @@ NUM_FEET = 4
 QPOS_JOINT_START = 7  # index where joint angles begin in qpos
 QVEL_JOINT_START = 6  # index where joint vels begin in qvel
 
-SENSOR_DIM_GYRO = 3
-SENSOR_DIM_ACCEL = 3
-SENSOR_DIM_ORI = 4
-SENSOR_DIM_LINVEL = 3
-SENSOR_DIM_FOOT_FORCE = 3
-SENSOR_DIM_FOOT_LINVEL = 3
-
 # Sensor names
 GYRO_SENSOR = "gyro"
-ACCELEROMETER_SENSOR = "accelerometer"
-ORIENTATION_SENSOR = "orientation"
 LINVEL_SENSOR = "local_linvel"
 FOOT_FORCE_SENSORS = [
     "fl_foot_force",
@@ -41,9 +29,16 @@ FOOT_LINVEL_SENSORS = [
     "br_foot_linvel",
 ]
 
-# Foot geoms and sites
-FOOT_GEOMS = ["fl_foot", "fr_foot", "bl_foot", "br_foot"]
+# Foot sites (FL, FR, BL, BR order everywhere)
 FOOT_SITES = ["fl_foot_site", "fr_foot_site", "bl_foot_site", "br_foot_site"]
+
+# Hip body names (FL, FR, BL, BR) — IK reference origins
+HIP_BODIES = [
+    "front_left_hip",
+    "front_right_hip",
+    "back_left_hip",
+    "back_right_hip",
+]
 
 # Joint and actuator names
 JOINT_NAMES = [

@@ -12,6 +12,15 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
+    include_package_data=True,
+    package_data={
+        "scout_rl": [
+            "assets/*.xml",
+            "assets/worlds/*.xml",
+            "assets/meshes/*",
+            "assets/meshes/OpenQuadruped/*",
+        ],
+    },
     maintainer="Mathai Mathew",
     maintainer_email="mathewp8616@gmail.com",
     description="Scout RL Implementation",

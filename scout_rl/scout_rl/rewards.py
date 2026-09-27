@@ -8,12 +8,13 @@ from scout_rl import constants as C
 def tracking_lin_vel(
     command: jax.Array,
     local_linvel: jax.Array,
-    sigma: float = 0.25,
+    sigma: float = 0.10,
 ) -> jax.Array:
     """Reward for tracking commanded linear velocity (vx, vy).
 
     Exponential kernel — max reward when velocity matches command exactly.
-    sigma controls how sharply reward drops off with error.
+    Tight sigma (Mini Pupper 2 value) for our low-speed regime: a
+    0.3 m/s slide must score clearly worse than a 0.3 m/s walk.
     """
     error = jp.sum(jp.square(command[:2] - local_linvel[:2]))
     return jp.exp(-error / sigma)
@@ -22,7 +23,7 @@ def tracking_lin_vel(
 def tracking_ang_vel(
     command: jax.Array,
     gyro: jax.Array,
-    sigma: float = 0.25,
+    sigma: float = 0.20,
 ) -> jax.Array:
     """Reward for tracking commanded yaw rate (wz)."""
     error = jp.square(command[2] - gyro[2])
@@ -42,6 +43,23 @@ def orientation(gravity_vec: jax.Array) -> jax.Array:
 def base_height(qpos: jax.Array, target_height: float) -> jax.Array:
     """Penalty for deviating from target base height."""
     return jp.square(qpos[2] - target_height)
+
+
+def pose(qpos: jax.Array, stand_pose: jax.Array) -> jax.Array:
+    """Reward for staying near the nominal stand pose.
+
+    Exp kernel over weighted joint deviations, loose on the lower-leg
+    joints so foot placement isn't dragged to the nominal pose
+    (playground-style per-joint weight [1, 1, 0.1] per leg). This is
+    the always-on positive flow that makes staying alive pay.
+    """
+    weight = jp.array([1.0, 1.0, 0.1] * 4)
+    return jp.exp(-jp.sum(jp.square(qpos - stand_pose) * weight))
+
+
+def lin_vel_z(data: mjx.Data) -> jax.Array:
+    """Penalize vertical base velocity — keeps the gait grounded."""
+    return jp.square(data.qvel[2])
 
 
 def ang_vel_xy(gyro: jax.Array) -> jax.Array:
@@ -68,12 +86,33 @@ def joint_vel(data: mjx.Data) -> jax.Array:
     return jp.sum(jp.square(data.qvel[C.QVEL_JOINT_START :]))
 
 
+# Gait rewards
+def gait_contact(
+    foot_contacts: jax.Array,
+    phase: jax.Array,
+    command: jax.Array,
+) -> jax.Array:
+    """Penalty for deviating from the trot contact schedule.
+
+    Diagonal leg pairs (FL+BR / FR+BL) alternate stance in antiphase.
+    Target contact per foot: 0.5 * (1 + cos(2*pi*phase + offset)).
+    Dense, clock-locked signal the policy can learn immediately.
+    Gated by `moving` (like feet_air_time/stand_still) so standing at
+    zero command is never punished for not trotting.
+    """
+    offsets = jp.array([0.0, jp.pi, jp.pi, 0.0])  # FL FR BL BR
+    targets = 0.5 * (1.0 + jp.cos(2.0 * jp.pi * phase + offsets))
+    err = jp.sum(jp.square(foot_contacts - targets))
+    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
+    return err * moving
+
+
 # Feet rewards
 def feet_air_time(
     air_time: jax.Array,
     first_contact: jax.Array,
     command: jax.Array,
-    min_air_time: float = 0.1,
+    min_air_time: float = 0.05,
     max_air_time: float = 0.5,
 ) -> jax.Array:
     """Reward for feet spending time in the air.
@@ -103,6 +142,43 @@ def feet_slip(
     foot_vels = data.sensordata[foot_linvel_idx]  # (4, 3)
     foot_vel_norms = jp.linalg.norm(foot_vels[:, :2], axis=-1)  # (4,)
     return jp.sum(foot_vel_norms * foot_contacts)
+
+
+def feet_clearance(
+    foot_z: jax.Array,
+    foot_vels: jax.Array,
+    foot_contacts: jax.Array,
+    max_foot_height: float,
+) -> jax.Array:
+    """Swing-apex shaper: penalize airborne feet below the target height.
+
+    |foot_z - target_apex| weighted by foot speed, masked to swing feet
+    only. Stance feet are exempt unconditionally — our light robot
+    slides during stance (~0.3 m/s), and v3 showed that charging
+    clearance there makes the policy shed contact and stagger. Stance
+    sliding stays the job of feet_slip. Self-gating: zero command ->
+    no foot motion -> no penalty.
+    """
+    vel_norm = jp.sqrt(jp.linalg.norm(foot_vels[:, :2], axis=-1))
+    delta = jp.abs(foot_z - max_foot_height)
+    swing = 1.0 - foot_contacts
+    return jp.sum(delta * vel_norm * swing)
+
+
+def feet_height(
+    swing_peak: jax.Array,
+    first_contact: jax.Array,
+    max_foot_height: float,
+    command: jax.Array,
+) -> jax.Array:
+    """Penalize swing apex deviating from the target step height.
+
+    Evaluated at touchdown on the swing that just ended; gated by
+    `moving` like the other gait terms.
+    """
+    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
+    error = swing_peak / max_foot_height - 1.0
+    return jp.sum(jp.square(error) * first_contact) * moving
 
 
 def joint_limits(
@@ -139,19 +215,28 @@ def termination(done: jax.Array) -> jax.Array:
     return done.astype(jp.float32)
 
 
-# Default weights
+# Default weights — SOTA-aligned (mujoco_playground go1 / legged_gym lineage
+# / Mini Pupper 2). Positive-only total (clipped in env) + pose flow make
+# staying alive pay; termination is near-free because death's cost is the
+# forfeited reward flow, not a fine.
 DEFAULT_WEIGHTS = {
     "tracking_lin_vel": 1.0,
     "tracking_ang_vel": 0.5,
-    "orientation": -2.0,
+    "orientation": -5.0,
     "base_height": 0.0,
-    "ang_vel_xy": -0.15,
-    "torques": -0.01,
+    "pose": 0.5,
+    "lin_vel_z": -0.5,
+    "ang_vel_xy": -0.05,
+    "torques": -2e-4,
     "action_rate": -0.01,
     "joint_vel": 0.0,
-    "feet_air_time": 1.0,
+    # gait-shaping terms off: the Bezier prior *is* the gait pattern now
+    "feet_air_time": 0.0,
+    "gait_contact": 0.0,
+    "feet_clearance": 0.0,
+    "feet_height": 0.0,
     "feet_slip": -0.25,
     "joint_limits": -1.0,
     "stand_still": -1.0,
-    "termination": -100.0,
+    "termination": -1.0,
 }

@@ -1,18 +1,63 @@
 from dataclasses import dataclass, field
+from typing import ClassVar, Tuple
+
+import numpy as np
 import jax.numpy as jp
 from scout_rl.rewards import DEFAULT_WEIGHTS
+
+
+@dataclass(frozen=True)
+class ServoConfig:
+    """REES52 DS3235MG (35 kg·cm, 270°) metal-gear digital position servo.
+
+    PWM-in only — the real servo reports nothing back, which is why the
+    observation vector carries no joint state. Datasheet values at three
+    bus voltages; other voltages interpolate linearly:
+
+        5.0 V: 2.84 N·m stall, 8.06 rad/s no-load (0.13 s/60°)
+        6.0 V: 3.14 N·m stall, 8.73 rad/s no-load (0.12 s/60°)
+        7.4 V: 3.43 N·m stall, 9.52 rad/s no-load (0.11 s/60°)
+
+    tau_stall / omega_noload ≈ 0.36 N·m·s/rad at every voltage — the
+    linear DC-motor model holds, so the back-EMF speed limit is modeled
+    as joint damping = tau/omega: with actuator torque clamped at stall,
+    the terminal joint speed is exactly no_load_speed.
+    """
+
+    voltage: float = 7.4
+    kp: float = 40.0  # internal P gain of the servo's controller
+
+    _CURVE: ClassVar[Tuple[Tuple[float, float, float], ...]] = (
+        (5.0, 2.84, 8.06),
+        (6.0, 3.14, 8.73),
+        (7.4, 3.43, 9.52),
+    )
+
+    @property
+    def stall_torque(self) -> float:
+        vs, taus, _ = zip(*self._CURVE)
+        return float(np.interp(self.voltage, vs, taus))
+
+    @property
+    def no_load_speed(self) -> float:
+        vs, _, omegas = zip(*self._CURVE)
+        return float(np.interp(self.voltage, vs, omegas))
+
+    @property
+    def emf_damping(self) -> float:
+        return self.stall_torque / self.no_load_speed
 
 
 @dataclass
 class LocomotionConfig:
     # simulation
     physics_dt: float = 0.002  # 500 Hz
-    control_dt: float = 0.02  # 50 Hz
-    episode_steps: int = 1000  # steps per episode
+    control_dt: float = 0.01  # 100 Hz policy (RPi5 + ESP32 servo PWM)
+    episode_steps: int = 1000  # steps per episode (10 s)
 
     # MJX warp allocation (per env)
     naconmax_per_env: int = 16
-    njmax: int = 32
+    njmax: int = 96
 
     # standing pose
     stand_height: float = 0.20
@@ -33,18 +78,20 @@ class LocomotionConfig:
         ]
     )
 
-    # action
-    action_scale: float = 0.3  # policy output scaled before adding to stand pose
+    # actuation
+    servo: ServoConfig = field(default_factory=ServoConfig)
+    action_delay_steps: int = 1  # transport latency in control steps (10 ms)
 
-    # controller
-    kp: float = 40.0  # position gain, applied to actuators in ScoutEnv
-    kd: float = 0.5  # velocity damping, applied to actuators (position-actuator kv)
+    # observation noise (IMU-class sensors)
+    gyro_noise: float = 0.02  # rad/s, gaussian std
+    gravity_noise: float = 0.03  # unit gravity-vector component std
 
     # commands
     vx_range: tuple = (-0.5, 1.0)  # forward velocity m/s
     vy_range: tuple = (-0.3, 0.3)  # lateral velocity m/s
     wz_range: tuple = (-0.5, 0.5)  # yaw rate rad/s
-    cmd_resample_every: int = 500  # control steps between command resamples (10 s)
+    zero_cmd_prob: float = 0.1  # prob a sampled command is all-zero (stand)
+    cmd_resample_every: int = 500  # control steps between resamples (5 s)
 
     # contact
     contact_threshold: float = 1.0  # N, minimum force to count as contact
@@ -53,9 +100,24 @@ class LocomotionConfig:
     min_base_height: float = 0.075  # fall detection
     max_base_tilt: float = 0.7  # rad, ~40 degrees
 
-    # gait
-    gait_freq: float = 1.5  # Hz
-    max_foot_height: float = 0.08  # m, target swing height
+    # curriculum: tracking-kernel schedule over the first curriculum_steps
+    # global env steps (sigma_start -> sigma_end)
+    curriculum_steps: int = 50_000_000
+    sigma_start: float = 0.25
+    sigma_end: float = 0.10
+
+    # gait prior (Bezier) — upstream spot_mini_mini defaults where applicable
+    gait_tswing: float = 0.2  # s, swing period (constant)
+    gait_clearance: float = 0.045  # m, swing apex height
+    gait_penetration: float = 0.003  # m, stance penetration depth
+    gait_stride_gain: float = 0.1  # L = gain * vel -> Tstance = 0.2 s
+    gait_max_stride: float = 0.05  # m, half-stride cap (upstream limit)
+    gait_cd_scale: float = 0.05  # clearance modulation scale
+    gait_z_scale: float = 0.05  # body height modulation scale
+    gait_residual_scale: float = 0.015  # per-foot XYZ residual scale
+    gait_alpha: float = 0.7  # modulation low-pass filter
+    # target swing apex; ~35% of leg length — taller demands stomps (v3)
+    max_foot_height: float = 0.06  # m
 
     reward_weights: dict = field(default_factory=lambda: DEFAULT_WEIGHTS.copy())
 

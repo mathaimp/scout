@@ -2,7 +2,11 @@
   <compiler angle="radian" meshdir="../meshes"/>
 
 <default>
-  <joint damping="2.0" armature="0.01" frictionloss="0.05"/>
+  <!-- DS3235MG servo back-EMF: damping = tau_stall / omega_noload
+       = 3.43 N·m / 9.52 rad/s = 0.36 N·m·s/rad at 7.4 V. With actuator
+       torque clamped at stall, the terminal joint speed is exactly the
+       servo's no-load speed. env.py overrides this from ServoConfig. -->
+  <joint damping="0.36" armature="0.01" frictionloss="0.05"/>
   <geom contype="2" conaffinity="1"/>
 </default>
 
@@ -32,34 +36,37 @@
     <freejoint/>
     <site name="imu" pos="0 0 0" size="0.01"/>
     <geom pos="-0.16 0.035 -0.045" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0"  density="0" rgba="0.7 0.4 1 1" mesh="MAINBODY"/>
-    <geom size="0.057 0.1 0.05" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.7 0.4 1 1"/>
+    <!-- base proxy boxes carry the real part masses (upstream URDF):
+         0.6 main + 0.4 battery + 2x0.01 chassis + 0.1 front + 0.1 back
+         + 2x0.1 brackets = 1.42 kg total base -->
+    <geom size="0.057 0.1 0.05" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.6" rgba="0.7 0.4 1 1"/>
     <geom pos="-0.16 0.035 -0.0445" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" density="0" rgba="0.1 0.1 0.1 1" mesh="Battery"/>
-    <geom size="0.024 0.0725 0.013" pos="-0.01 0 -0.0225" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
+    <geom size="0.024 0.0725 0.013" pos="-0.01 0 -0.0225" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.4" rgba="0.1 0.1 0.1 1"/>
     <geom pos="0.016 0.055 0" quat="0.5 0.5 0.5 -0.5" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="Chassis_Left_Side"/>
-    <geom size="0.03 0.075 0.003" pos="0 0.052 0" quat="0.5 0.5 0.5 -0.5" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
+    <geom size="0.03 0.075 0.003" pos="0 0.052 0" quat="0.5 0.5 0.5 -0.5" type="box" group="3" mass="0.01" rgba="0.1 0.1 0.1 1"/>
     <geom pos="-0.016 -0.055 0" quat="0.5 -0.5 0.5 0.5" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="Chassis_Right_Side"/>
-    <geom size="0.03 0.075 0.003" pos="0 -0.052 0" quat="0.5 -0.5 0.5 0.5" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
+    <geom size="0.03 0.075 0.003" pos="0 -0.052 0" quat="0.5 -0.5 0.5 0.5" type="box" group="3" mass="0.01" rgba="0.1 0.1 0.1 1"/>
     <geom pos="-0.16 0.035 -0.045" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.7 0.4 1 1" mesh="Front"/>
-    <geom size="0.057 0.0225 0.0425" pos="0.16 0 0.006" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.7 0.4 1 1"/>
+    <geom size="0.057 0.0225 0.0425" pos="0.16 0 0.006" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.1" rgba="0.7 0.4 1 1"/>
     <geom pos="-0.16 0.035 -0.045" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.7 0.4 1 1" mesh="Back"/>
-    <geom size="0.057 0.0375 0.0425" pos="-0.16 0 0.006" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.7 0.4 1 1"/>
+    <geom size="0.057 0.0375 0.0425" pos="-0.16 0 0.006" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.1" rgba="0.7 0.4 1 1"/>
     <geom pos="-0.16 0.035 -0.045" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="Front_Bracket"/>
-    <geom size="0.0125 0.0375 0.0425" pos="0.1 0 0" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
+    <geom size="0.0125 0.0375 0.0425" pos="0.1 0 0" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.1" rgba="0.1 0.1 0.1 1"/>
     <geom pos="-0.16 0.035 -0.045" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="Back_Bracket"/>
-    <geom size="0.0125 0.0375 0.0425" pos="-0.1 0 0" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
+    <geom size="0.0125 0.0375 0.0425" pos="-0.1 0 0" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.1" rgba="0.1 0.1 0.1 1"/>
     <body name="front_left_hip" pos="0.0915 0.0394 0.022">
       <inertial pos="0 0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
-      <joint name="front_left_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-4 4"/>
+      <joint name="front_left_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 -0.0044 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
       <body name="front_left_upper_leg" pos="0.0015 0.045 -0.0087">
         <inertial pos="-0.005 0.0175 -0.055" mass="0.13" diaginertia="0.000144354 0.000144354 2.65417e-05"/>
-        <joint name="front_left_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-4 4"/>
+        <joint name="front_left_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-3.43 3.43"/>
         <geom pos="-0.252 -0.05 -0.055" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_UPPER_LEG"/>
         <geom size="0.0175 0.0175 0.055" pos="0 0.02 -0.05" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
         <body name="front_left_lower_leg" pos="-0.005 0.018 -0.109">
           <inertial pos="-0.00909091 0 -0.0660455" quat="0.999799 0 -0.0200372 0" mass="0.055" diaginertia="8.88473e-05 8.84619e-05 1.33438e-05"/>
-          <joint name="front_left_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
+          <joint name="front_left_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-3.43 3.43"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0"  mesh="LEFT_FOOT"/>
@@ -70,17 +77,17 @@
     </body>
     <body name="front_right_hip" pos="0.0915 -0.0394 0.022">
       <inertial pos="0 -0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
-      <joint name="front_right_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-4 4"/>
+      <joint name="front_right_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 0.074 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 -0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
       <body name="front_right_upper_leg" pos="0.0015 -0.045 -0.0087">
         <inertial pos="-0.005 -0.0175 -0.055" mass="0.13" diaginertia="0.000144354 0.000144354 2.65417e-05"/>
-        <joint name="front_right_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-4 4"/>
+        <joint name="front_right_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-3.43 3.43"/>
         <geom pos="-0.252 0.12 -0.055" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_UPPER_LEG"/>
         <geom size="0.0175 0.0175 0.055" pos="0 -0.02 -0.05" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
         <body name="front_right_lower_leg" pos="-0.005 -0.018 -0.109">
           <inertial pos="-0.00909091 0 -0.0660455" quat="0.999799 0 -0.0200372 0" mass="0.055" diaginertia="8.88473e-05 8.84619e-05 1.33438e-05"/>
-          <joint name="front_right_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
+          <joint name="front_right_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-3.43 3.43"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="RIGHT_FOOT"/>
@@ -91,17 +98,17 @@
     </body>
     <body name="back_left_hip" pos="-0.1365 0.0394 0.022">
       <inertial pos="0 0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
-      <joint name="back_left_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-4 4"/>
+      <joint name="back_left_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 -0.0044 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
       <body name="back_left_upper_leg" pos="0.0015 0.045 -0.0087">
         <inertial pos="-0.005 0.0175 -0.055" mass="0.13" diaginertia="0.000144354 0.000144354 2.65417e-05"/>
-        <joint name="back_left_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-4 4"/>
+        <joint name="back_left_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-3.43 3.43"/>
         <geom pos="-0.252 -0.05 -0.055" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_UPPER_LEG"/>
         <geom size="0.0175 0.0175 0.055" pos="0 0.02 -0.05" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
         <body name="back_left_lower_leg" pos="-0.005 0.018 -0.109">
           <inertial pos="-0.00909091 0 -0.0660455" quat="0.999799 0 -0.0200372 0" mass="0.055" diaginertia="8.88473e-05 8.84619e-05 1.33438e-05"/>
-          <joint name="back_left_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
+          <joint name="back_left_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-3.43 3.43"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="LEFT_FOOT"/>
@@ -112,17 +119,17 @@
     </body>
     <body name="back_right_hip" pos="-0.1365 -0.0394 0.022">
       <inertial pos="0 -0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
-      <joint name="back_right_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-4 4"/>
+      <joint name="back_right_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 0.074 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 -0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
       <body name="back_right_upper_leg" pos="0.0015 -0.045 -0.0087">
         <inertial pos="-0.005 -0.0175 -0.055" mass="0.13" diaginertia="0.000144354 0.000144354 2.65417e-05"/>
-        <joint name="back_right_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-4 4"/>
+        <joint name="back_right_upper_leg" pos="0 0 0" axis="0 1 0" range="-1.5708 2.59" actuatorfrcrange="-3.43 3.43"/>
         <geom pos="-0.252 0.12 -0.055" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_UPPER_LEG"/>
         <geom size="0.0175 0.0175 0.055" pos="0 -0.02 -0.05" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
         <body name="back_right_lower_leg" pos="-0.005 -0.018 -0.109">
           <inertial pos="-0.00909091 0 -0.0660455" quat="0.999799 0 -0.0200372 0" mass="0.055" diaginertia="8.88473e-05 8.84619e-05 1.33438e-05"/>
-          <joint name="back_right_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-4 4"/>
+          <joint name="back_right_lower_leg" pos="0 0 0" axis="0 1 0" range="-2.9 1.5708" actuatorfrcrange="-3.43 3.43"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="RIGHT_FOOT"/>
@@ -165,72 +172,72 @@
         joint="front_left_hip"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="fl_upper"
         joint="front_left_upper_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="fl_lower"
         joint="front_left_lower_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="fr_hip"
         joint="front_right_hip"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="fr_upper"
         joint="front_right_upper_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="fr_lower"
         joint="front_right_lower_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="bl_hip"
         joint="back_left_hip"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="bl_upper"
         joint="back_left_upper_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="bl_lower"
         joint="back_left_lower_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="br_hip"
         joint="back_right_hip"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="br_upper"
         joint="back_right_upper_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
     <position
         name="br_lower"
         joint="back_right_lower_leg"
         kp="40"
         inheritrange="1"
-        forcerange="-3.5 3.5"/>
+        forcerange="-3.43 3.43"/>
   </actuator>
 </mujoco>

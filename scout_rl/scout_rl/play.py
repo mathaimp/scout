@@ -245,7 +245,13 @@ def main():
     p.add_argument("--cmd", type=float, nargs=3, default=[0.6, 0.0, 0.0])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--nogui", type=int, default=0, help="headless N-step check")
+    p.add_argument(
+        "--no-randomize", action="store_true", help="disable domain randomization"
+    )
     args = p.parse_args()
+
+    if args.no_randomize:
+        baseline.randomize = False
 
     if args.nogui:
         run_nogui(args.ckpt, np.array(args.cmd), args.seed, args.nogui)

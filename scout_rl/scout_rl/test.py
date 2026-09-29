@@ -235,6 +235,47 @@ def check_gait_shape():
     print(f"gait shape ok: lift {lift.min():.3f} m, sweep {sweep.min():.3f} m")
 
 
+def check_domain_randomization():
+    from mujoco import mjx
+    from scout_rl import randomization as rand_fn
+    from scout_rl.configs.base import DomainRandConfig
+
+    dr = DomainRandConfig()
+    d1 = rand_fn.sample_domain(jax.random.PRNGKey(0), dr)
+    d2 = rand_fn.sample_domain(jax.random.PRNGKey(1), dr)
+
+    # in-range and actually random
+    for k, rng_ in [
+        ("voltage", dr.voltage_range),
+        ("floor_friction", dr.floor_friction_range),
+        ("mass_scale", dr.mass_scale_range),
+        ("frictionloss_scale", dr.frictionloss_scale_range),
+    ]:
+        assert rng_[0] <= float(d1[k]) <= rng_[1], (k, float(d1[k]))
+        assert abs(float(d1[k]) - float(d2[k])) > 1e-6
+    assert d1["com_shift"].shape == (3,)
+
+    # apply on a CPU mjx model: servo leaves must follow the voltage
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    mx = mjx.put_model(m)
+    out = rand_fn.apply_domain(mx, d1, baseline.servo)
+    v = float(d1["voltage"])
+    assert jp.allclose(
+        out.actuator_forcerange[0, 1], baseline.servo.stall_torque_at(v)
+    )
+    assert jp.allclose(
+        out.dof_damping[6],
+        baseline.servo.stall_torque_at(v) / baseline.servo.no_load_speed_at(v),
+    )
+    assert float(out.geom_friction[0, 0]) == float(d1["floor_friction"])
+    assert float(out.body_mass[1]) != float(mx.body_mass[1])
+    print(
+        f"domain randomization check ok: V={v:.2f} -> stall "
+        f"{float(out.actuator_forcerange[0, 1]):.2f} N·m, friction "
+        f"{float(d1['floor_friction']):.2f}"
+    )
+
+
 def gpu_available() -> bool:
     try:
         return len(jax.devices("gpu")) > 0
@@ -254,6 +295,7 @@ def main():
     check_servo_model()
     check_ik_roundtrip()
     check_gait_shape()
+    check_domain_randomization()
 
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping MJX env checks "

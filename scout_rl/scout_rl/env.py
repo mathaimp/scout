@@ -14,6 +14,7 @@ from scout_rl import termination as term_fn
 from scout_rl import commands as cmd_fn
 from scout_rl import gait as gait_fn
 from scout_rl import kinematics as kin
+from scout_rl import randomization as rand_fn
 
 # Fixes for warp wierdness with cuda and numpy over 1.24
 np.bool = np.bool_
@@ -130,7 +131,7 @@ class ScoutEnv:
         return self._mjx_model
 
     def reset(self, rng: jax.Array) -> State:
-        rng, rng_pose, rng_vel, rng_cmd, rng_obs = jax.random.split(rng, 5)
+        rng, rng_pose, rng_vel, rng_cmd, rng_obs, rng_dom = jax.random.split(rng, 6)
 
         # initial joint angles: stand pose + small noise
         noise = jax.random.uniform(
@@ -166,6 +167,10 @@ class ScoutEnv:
         # sample command
         command = cmd_fn.sample_command(rng_cmd, self._cfg)
 
+        # domain randomization draw (resampled every episode — the
+        # auto-reset info swap picks up the fresh reset values)
+        domain = rand_fn.sample_domain(rng_dom, self._cfg.domain_rand)
+
         # initial obs
         observation = obs_fn.get_obs(
             data=data,
@@ -187,9 +192,8 @@ class ScoutEnv:
             "filtered_action": jp.zeros(14),
             "t_td": t_td,
             "prev_steps": prev_steps,
-            "action_buffer": jp.zeros(
-                (self._cfg.action_delay_steps, 14)
-            ),
+            "domain": domain,
+            "action_buffer": jp.zeros((2, 14)),
             "step": jp.zeros((), dtype=jp.int32),
             "gstep": jp.zeros((), dtype=jp.int32),
             "feet_air_time": jp.zeros(C.NUM_FEET),
@@ -220,9 +224,14 @@ class ScoutEnv:
         gstep = state.info["gstep"] + 1
         s = jp.clip(gstep / self._cfg.curriculum_steps, 0.0, 1.0)
 
-        # transport latency: the gait modulation executed this step is
-        # the oldest buffered one (ZOH, like PWM frames)
-        applied_action = state.info["action_buffer"][-1]
+        # transport latency: buffer holds two steps of history; the
+        # domain draw selects 10 ms (buffer[0], previous action) or
+        # 20 ms (buffer[1]) per episode. ZOH like PWM frames.
+        applied_action = jp.where(
+            state.info["domain"]["delay2"],
+            state.info["action_buffer"][1],
+            state.info["action_buffer"][0],
+        )
         action_buffer = jp.concatenate(
             [action[None], state.info["action_buffer"][:-1]], axis=0
         )
@@ -258,10 +267,23 @@ class ScoutEnv:
         motor_targets = kin.legs_ik(foot_targets - self._hip_pos, self._leg_left)
         motor_targets = jp.clip(motor_targets, self._joint_lowers, self._joint_uppers)
 
+        # per-env domain model: only the randomized leaves are batched
+        # under vmap; the rest of the model tree stays shared static
+        # (playground pattern). Disabled -> nominal model.
+        if self._cfg.randomize:
+            m = rand_fn.apply_domain(
+                self._mjx_model,
+                state.info["domain"],
+                self._cfg.servo,
+                floor_geom_id=self._floor_geom_id,
+            )
+        else:
+            m = self._mjx_model
+
         # step physics n times
         def substep(data, _):
             data = data.replace(ctrl=motor_targets)
-            return mjx.step(self._mjx_model, data), None
+            return mjx.step(m, data), None
 
         data, _ = jax.lax.scan(substep, state.data, None, length=self._cfg.n_substeps)
 
@@ -406,6 +428,7 @@ class ScoutEnv:
             "filtered_action": filtered_action,
             "t_td": t_td,
             "prev_steps": prev_steps,
+            "domain": state.info["domain"],
             "action_buffer": action_buffer,
             "step": step,
             "gstep": gstep,

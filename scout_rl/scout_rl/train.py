@@ -35,6 +35,7 @@ class Transition(NamedTuple):
     base_height: jax.Array  # (T, N)
     contact_frac: jax.Array  # (T, N)
     gstep: jax.Array  # (T, N) global curriculum step
+    domain: dict  # per-env domain draws, each (T, N)
 
 
 class UpdateBatch(NamedTuple):
@@ -241,6 +242,7 @@ def train(cfg: TrainConfig):
                 base_height=env_state.info["base_height"],
                 contact_frac=env_state.info["contact_frac"],
                 gstep=env_state.info["gstep"],
+                domain=env_state.info["domain"],
             )
             return (env_state, ep_ret, ep_len, sum_ret, sum_len, n_done, rng), transition
 
@@ -289,6 +291,7 @@ def train(cfg: TrainConfig):
             mean_abs_action=jp.mean(jp.abs(batch.action)),
             action_std=jp.mean(jp.exp(params["log_std"].value)),
             **per_term,
+            **{f"dr/{k}": jp.mean(v) for k, v in batch.domain.items()},
             **{k: jp.mean(v) for k, v in m.items()},
         )
         return params, opt_state, env_state, ep_ret, ep_len, rng, metrics

@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import ClassVar, Tuple
 
-import numpy as np
+import jax
 import jax.numpy as jp
 from scout_rl.rewards import DEFAULT_WEIGHTS
 
@@ -33,19 +33,52 @@ class ServoConfig:
         (7.4, 3.43, 9.52),
     )
 
+    @staticmethod
+    def _interp1(voltage, xs, ys):
+        """3-point piecewise-linear interp, jax-traceable."""
+        voltage = jp.clip(voltage, xs[0], xs[-1])
+        upper = ys[1] + (voltage - xs[1]) / (xs[2] - xs[1]) * (ys[2] - ys[1])
+        lower = ys[0] + (voltage - xs[0]) / (xs[1] - xs[0]) * (ys[1] - ys[0])
+        return jp.where(voltage >= xs[1], upper, lower)
+
+    def stall_torque_at(self, voltage) -> jax.Array:
+        vs, taus, _ = zip(*self._CURVE)
+        return self._interp1(voltage, vs, taus)
+
+    def no_load_speed_at(self, voltage) -> jax.Array:
+        vs, _, omegas = zip(*self._CURVE)
+        return self._interp1(voltage, vs, omegas)
+
     @property
     def stall_torque(self) -> float:
-        vs, taus, _ = zip(*self._CURVE)
-        return float(np.interp(self.voltage, vs, taus))
+        return float(self.stall_torque_at(self.voltage))
 
     @property
     def no_load_speed(self) -> float:
-        vs, _, omegas = zip(*self._CURVE)
-        return float(np.interp(self.voltage, vs, omegas))
+        return float(self.no_load_speed_at(self.voltage))
 
     @property
     def emf_damping(self) -> float:
         return self.stall_torque / self.no_load_speed
+
+
+@dataclass
+class DomainRandConfig:
+    """Per-episode domain randomization ranges (robot + friction).
+
+    Sources: mujoco_playground go1 randomize.py, walk-these-ways
+    domain_rand, and the DS3235MG datasheet (voltage -> torque/speed
+    mapping is physical, not arbitrary).
+    """
+
+    floor_friction_range: tuple = (0.5, 1.25)  # sliding friction (set)
+    mass_scale_range: tuple = (0.9, 1.1)  # all link masses (multiply)
+    base_mass_delta_range: tuple = (-0.3, 0.3)  # kg, base payload offset
+    com_shift_range: float = 0.015  # m, per-axis base COM jitter
+    frictionloss_scale_range: tuple = (0.6, 1.6)  # gear drag (multiply)
+    voltage_range: tuple = (5.0, 7.4)  # servo bus voltage
+    kp_factor_range: tuple = (0.8, 1.2)  # servo P gain unit variance
+    delay_two_step_prob: float = 0.3  # P(20 ms delay) vs 10 ms
 
 
 @dataclass
@@ -80,7 +113,11 @@ class LocomotionConfig:
 
     # actuation
     servo: ServoConfig = field(default_factory=ServoConfig)
-    action_delay_steps: int = 1  # transport latency in control steps (10 ms)
+    action_delay_steps: int = 1  # nominal transport latency (10 ms)
+
+    # domain randomization (per-episode, robot + friction)
+    randomize: bool = True
+    domain_rand: DomainRandConfig = field(default_factory=DomainRandConfig)
 
     # observation noise (IMU-class sensors)
     gyro_noise: float = 0.02  # rad/s, gaussian std

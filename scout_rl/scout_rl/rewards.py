@@ -8,41 +8,52 @@ from scout_rl import constants as C
 def tracking_lin_vel(
     command: jax.Array,
     local_linvel: jax.Array,
-    sigma: float = 0.10,
+    sigma_fwd: float = 0.10,
+    sigma_lat: float = 0.05,
 ) -> jax.Array:
     """Reward for tracking commanded linear velocity (vx, vy).
 
-    Exponential kernel — max reward when velocity matches command exactly.
-    Tight sigma (Mini Pupper 2 value) for our low-speed regime: a
-    0.3 m/s slide must score clearly worse than a 0.3 m/s walk.
+    Per-axis exponential kernel: forward and lateral errors are priced
+    separately — the lateral sigma is tight so sideways creep (crab)
+    is expensive even when forward tracking is good.
     """
-    error = jp.sum(jp.square(command[:2] - local_linvel[:2]))
-    return jp.exp(-error / sigma)
+    err_x = jp.square(command[0] - local_linvel[0])
+    err_y = jp.square(command[1] - local_linvel[1])
+    return jp.exp(-(err_x / sigma_fwd + err_y / sigma_lat))
 
 
 def tracking_ang_vel(
     command: jax.Array,
     gyro: jax.Array,
-    sigma: float = 0.20,
+    sigma: float = 0.05,
 ) -> jax.Array:
-    """Reward for tracking commanded yaw rate (wz)."""
+    """Reward for tracking commanded yaw rate (wz).
+
+    Tight kernel: small curving rates (heading drift) are expensive —
+    a 0.15 rad/s uncommanded curve pays 0.64, 0.3 rad/s pays 0.17.
+    """
     error = jp.square(command[2] - gyro[2])
     return jp.exp(-error / sigma)
 
 
 # Base stability penalties
-def orientation(gravity_vec: jax.Array) -> jax.Array:
-    """Penalty for non-upright orientation.
+def orientation(
+    gravity_vec: jax.Array,
+    gravity_ref: jax.Array = None,
+) -> jax.Array:
+    """Penalty for deviating from the commanded attitude.
 
-    gravity_vec should be [0, 0, -1] when upright.
-    Penalizes xy components — zero when perfectly upright.
+    gravity_ref is the projected gravity of an ideally-attained body
+    (default [0, 0, -1] = level). Commanded leans are not punished.
     """
-    return jp.sum(jp.square(gravity_vec[:2]))
+    if gravity_ref is None:
+        gravity_ref = jp.array([0.0, 0.0, -1.0])
+    return jp.sum(jp.square(gravity_vec - gravity_ref))
 
 
-def base_height(qpos: jax.Array, target_height: float) -> jax.Array:
-    """Penalty for deviating from target base height."""
-    return jp.square(qpos[2] - target_height)
+def base_height(qpos: jax.Array, target_height: jax.Array, sigma: float = 0.01) -> jax.Array:
+    """Reward for tracking the commanded body height (exp kernel)."""
+    return jp.exp(-jp.square(qpos[2] - target_height) / sigma)
 
 
 def pose(qpos: jax.Array, stand_pose: jax.Array) -> jax.Array:
@@ -223,7 +234,7 @@ DEFAULT_WEIGHTS = {
     "tracking_lin_vel": 1.0,
     "tracking_ang_vel": 0.5,
     "orientation": -5.0,
-    "base_height": 0.0,
+    "base_height": 0.5,
     "pose": 0.5,
     "lin_vel_z": -0.5,
     "ang_vel_xy": -0.05,

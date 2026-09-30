@@ -25,9 +25,10 @@ from scout_rl.train import load_params_like
 
 # GLFW keycodes
 KEY_W, KEY_A, KEY_S, KEY_D = 87, 65, 83, 68
-KEY_Q, KEY_E, KEY_SPACE, KEY_R = 81, 69, 32, 82
+KEY_Q, KEY_E, KEY_R, KEY_F = 81, 69, 82, 70
+KEY_SPACE = 32
 
-VX_LIM = (0.0, 1.0)
+VX_LIM = (-0.5, 0.6)
 VY_LIM = (-0.3, 0.3)
 WZ_LIM = (-0.5, 0.5)
 
@@ -151,7 +152,7 @@ def play(ckpt_path, cmd0, seed):
 
     mj_data = mujoco.MjData(env._mj_model)
     cmd = np.array(cmd0, dtype=np.float64)
-    cmd_reset = cmd.copy()
+    h_lim = baseline.height_range
 
     def apply_key(keycode):
         nonlocal cmd
@@ -167,13 +168,19 @@ def play(ckpt_path, cmd0, seed):
             cmd[2] = np.clip(cmd[2] + 0.1, *WZ_LIM)
         elif keycode == KEY_E:
             cmd[2] = np.clip(cmd[2] - 0.1, *WZ_LIM)
+        elif keycode == KEY_R:
+            cmd[3] = np.clip(cmd[3] + 0.01, *h_lim)
+        elif keycode == KEY_F:
+            cmd[3] = np.clip(cmd[3] - 0.01, *h_lim)
         elif keycode == KEY_SPACE:
             cmd[:] = 0.0
-        elif keycode == KEY_R:
-            cmd = cmd_reset.copy()
         else:
             return
-        print(f"cmd: vx={cmd[0]:+.1f} vy={cmd[1]:+.1f} wz={cmd[2]:+.1f}", flush=True)
+        print(
+            f"cmd: vx={cmd[0]:+.1f} vy={cmd[1]:+.1f} wz={cmd[2]:+.1f} "
+            f"dh={cmd[3]:+.2f}",
+            flush=True,
+        )
 
     ep_ret, ep_len = 0.0, 0
     next_t = time.perf_counter()
@@ -182,7 +189,7 @@ def play(ckpt_path, cmd0, seed):
         env._mj_model, mj_data, key_callback=apply_key
     ) as viewer:
         print(
-            "keys: W/S vx, A/D vy, Q/E yaw, Space stand, R reset cmd | "
+            "keys: W/S vx, A/D vy, Q/E yaw, R/F height, Space stand | "
             "close window or Ctrl+C to exit",
             flush=True,
         )
@@ -242,7 +249,7 @@ def play(ckpt_path, cmd0, seed):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ckpt", type=str, required=True)
-    p.add_argument("--cmd", type=float, nargs=3, default=[0.6, 0.0, 0.0])
+    p.add_argument("--cmd", type=float, nargs=6, default=[0.5, 0.0, 0.0, 0.0, 0.0, 0.0])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--nogui", type=int, default=0, help="headless N-step check")
     p.add_argument(

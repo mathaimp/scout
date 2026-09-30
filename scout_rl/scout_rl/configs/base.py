@@ -129,6 +129,30 @@ class LocomotionConfig:
     wz_range: tuple = (-0.5, 0.5)  # yaw rate rad/s
     zero_cmd_prob: float = 0.1  # prob a sampled command is all-zero (stand)
     cmd_resample_every: int = 500  # control steps between resamples (5 s)
+    height_range: tuple = (-0.04, 0.03)  # m, commanded body-height offset
+    nominal_height: float = 0.165  # m, authored-pose settle height
+    attitude_range: tuple = (-0.15, 0.15)  # rad, commanded roll/pitch
+
+    # gait-side command ramp (raw command stays in the obs; the ramp
+    # removes resample transients and starts episodes from stand)
+    cmd_ramp_vel: float = 1.0  # m/s^2
+    cmd_ramp_wz: float = 2.0  # rad/s^2
+    cmd_ramp_dh: float = 0.1  # m/s
+    cmd_ramp_att: float = 0.5  # rad/s, roll/pitch command ramp
+
+    # heading-hold PI gains — DEPLOYMENT TWIN: the identical formula and
+    # gains must run on the Pi (yaw_est from the BNO085 game rotation
+    # vector): wz_gait = clip(wz_cmd - kp*err - ki*integ, wz_lim);
+    # integ = clip(integ + err*dt, +-i_limit). The integrator absorbs
+    # any CONSTANT yaw bias (platform asymmetry, servo zeroing).
+    yaw_hold_kp: float = 0.5  # loop gains kept low on purpose: through
+    yaw_hold_ki: float = 1.0  # the compliant walking plant the heading
+    yaw_hold_kd: float = 0.3  # loop limit-cycles at higher gains; the
+    # D-term (gyro_z - wz_cmd, deployable via the BNO085 gyro) damps
+    # the open-loop yaw hunting of the trot
+    yaw_hold_d_alpha: float = 0.9  # D-term EMA (tau ~0.1 s): filters
+    # stride-frequency gyro content, passes the slow yaw wander
+    yaw_hold_i_limit: float = 0.3
 
     # contact
     contact_threshold: float = 1.0  # N, minimum force to count as contact
@@ -142,15 +166,22 @@ class LocomotionConfig:
     curriculum_steps: int = 50_000_000
     sigma_start: float = 0.25
     sigma_end: float = 0.10
+    sigma_lat: float = 0.05  # lateral tracking kernel (tight: crab is costly)
 
     # gait prior (Bezier) — upstream spot_mini_mini defaults where applicable
     gait_tswing: float = 0.2  # s, swing period (constant)
+    gait_tswing_min: float = 0.15  # s, min swing period — duty stays ~50%
+    # above the stride cap by shortening the swing (bounded by servo
+    # tracking: 0.1 s swings landed late and slipped at high speed)
     gait_clearance: float = 0.045  # m, swing apex height
     gait_penetration: float = 0.003  # m, stance penetration depth
     gait_stride_gain: float = 0.1  # L = gain * vel -> Tstance = 0.2 s
-    gait_max_stride: float = 0.05  # m, half-stride cap (upstream limit)
+    gait_max_stride: float = 0.06  # m, half-stride cap (foot-reach bound;
+    # 0.8 m/s proved kinematically unreachable — trimmed envelope below)
+    gait_yaw_gain: float = 0.72  # frame-rotation calibration (measured
+    # 1.40x overshoot open-loop at wz=0.4; single-point calibration —
+    # re-check linearity across wz once and refine if rate-dependent)
     gait_cd_scale: float = 0.05  # clearance modulation scale
-    gait_z_scale: float = 0.05  # body height modulation scale
     gait_residual_scale: float = 0.015  # per-foot XYZ residual scale
     gait_alpha: float = 0.7  # modulation low-pass filter
     # target swing apex; ~35% of leg length — taller demands stomps (v3)

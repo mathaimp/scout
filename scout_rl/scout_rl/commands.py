@@ -4,21 +4,27 @@ from scout_rl.configs.base import LocomotionConfig
 
 
 def sample_command(rng: jax.Array, cfg: LocomotionConfig) -> jax.Array:
-    """Sample a random velocity command [vx, vy, wz].
+    """Sample a random command [vx, vy, wz, dh, roll, pitch].
 
-    With probability cfg.zero_cmd_prob the whole command is zeroed so
-    the policy practices standing still (playground-style zeroing) —
-    the beachhead behavior for blind balance.
+    dh is the commanded body-height offset, roll/pitch the commanded
+    attitude. With probability cfg.zero_cmd_prob the whole command is
+    zeroed — stand level at the default height.
     """
-    rng1, rng2, rng3, rng_zero = jax.random.split(rng, 4)
+    rngs = jax.random.split(rng, 7)
 
-    vx = jax.random.uniform(rng1, minval=cfg.vx_range[0], maxval=cfg.vx_range[1])
-    vy = jax.random.uniform(rng2, minval=cfg.vy_range[0], maxval=cfg.vy_range[1])
-    wz = jax.random.uniform(rng3, minval=cfg.wz_range[0], maxval=cfg.wz_range[1])
+    def u(k, lo, hi):
+        return jax.random.uniform(k, minval=lo, maxval=hi)
 
-    command = jp.array([vx, vy, wz])
-    keep = jax.random.bernoulli(rng_zero, 1.0 - cfg.zero_cmd_prob)
-    return jp.where(keep, command, jp.zeros(3))
+    vx = u(rngs[0], *cfg.vx_range)
+    vy = u(rngs[1], *cfg.vy_range)
+    wz = u(rngs[2], *cfg.wz_range)
+    dh = u(rngs[3], *cfg.height_range)
+    roll = u(rngs[4], *cfg.attitude_range)
+    pitch = u(rngs[5], *cfg.attitude_range)
+
+    command = jp.array([vx, vy, wz, dh, roll, pitch])
+    keep = jax.random.bernoulli(rngs[6], 1.0 - cfg.zero_cmd_prob)
+    return jp.where(keep, command, jp.zeros(6))
 
 
 def maybe_resample_command(

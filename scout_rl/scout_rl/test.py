@@ -191,6 +191,15 @@ def check_ik_roundtrip():
     print(f"IK round-trip ok: hip {err[:, 0].max():.4f}, worst {err.max():.3f} rad")
 
 
+def check_wrap_to_pi():
+    from scout_rl.gait import wrap_to_pi
+
+    xs = jp.array([0.3, 2 * jp.pi + 0.25, -(2 * jp.pi + 0.25), 3.0])
+    expect = jp.array([0.3, 0.25, -0.25, 3.0])
+    assert jp.allclose(wrap_to_pi(xs), expect, atol=1e-6), wrap_to_pi(xs)
+    print("wrap_to_pi check ok")
+
+
 def check_gait_shape():
     from scout_rl import gait as gait_fn
 
@@ -204,7 +213,7 @@ def check_gait_shape():
         np.array([d.site(n).xpos - base for n in C.FOOT_SITES])
     )
 
-    dt, tswing, gain, lmax = 0.01, 0.2, 0.1, 0.05
+    dt, tswing, tswing_min, gain, lmax = 0.01, 0.2, 0.1, 0.1, 0.05
     clr, pen = 0.045, 0.003
 
     # walk forward at 0.5 m/s for one full stride: swing apex must lift
@@ -213,11 +222,10 @@ def check_gait_shape():
     L = gain * 0.5
     tstride = 2 * L / 0.5 + tswing
     t_td = jp.zeros(())
-    prev = jp.zeros((4, 3))
     zs, xs = [], []
     for _ in range(int(tstride / dt) + 2):
-        coords, t_td, prev, phase = gait_fn.gait_step(
-            cmd, default_feet, t_td, prev, dt, tswing, gain, lmax, clr, pen
+        coords, t_td, phase = gait_fn.gait_step(
+            cmd, default_feet, t_td, dt, tswing, tswing_min, gain, lmax, clr, pen
         )
         zs.append(np.asarray(coords[:, 2]))
         xs.append(np.asarray(coords[:, 0]))
@@ -228,8 +236,8 @@ def check_gait_shape():
     assert sweep.min() > 1.5 * L, f"stance sweep too small: {sweep} vs L={L}"
 
     # zero command -> stand (no step coords)
-    coords, _, _, _ = gait_fn.gait_step(
-        jp.zeros(3), default_feet, jp.zeros(()), prev, dt, tswing, gain, lmax, clr, pen
+    coords, _, _ = gait_fn.gait_step(
+        jp.zeros(6), default_feet, jp.zeros(()), dt, tswing, tswing_min, gain, lmax, clr, pen
     )
     assert np.abs(np.asarray(coords)).max() < 1e-6
     print(f"gait shape ok: lift {lift.min():.3f} m, sweep {sweep.min():.3f} m")
@@ -295,6 +303,7 @@ def main():
     check_servo_model()
     check_ik_roundtrip()
     check_gait_shape()
+    check_wrap_to_pi()
     check_domain_randomization()
 
     if not gpu_available():
@@ -309,13 +318,13 @@ def main():
 
     state = env.reset(rng)
     print("reset ok")
-    print("  obs shape:  ", state.obs.shape)  # (25,)
+    print("  obs shape:  ", state.obs.shape)  # (27,)
     print("  reward:     ", state.reward)
     print("  done:       ", state.done)
     print("  command:    ", state.info["command"])
 
     # step with zero action
-    action = jp.zeros(env.action_size)  # 14 gait modulations
+    action = jp.zeros(env.action_size)  # 13 gait modulations
     state = env.step(state, action)
     print("step ok")
     print("  obs shape:  ", state.obs.shape)
@@ -323,6 +332,18 @@ def main():
     print("  done:       ", state.done)
     assert int(state.info["gstep"]) == 1, "gstep should be 1 after first step"
     print("  gstep:      ", int(state.info["gstep"]))
+
+    # anchored stand: zero command + zero modulation commands the
+    # authored stand pose up to the tiny heading-hold correction
+    # (P/D terms act even at stand; the old exact anchor caught ~0.1 rad
+    # bugs, 5e-3 still does)
+    state2 = env.reset(jax.random.PRNGKey(1))
+    state2.info["command"] = jp.zeros(6)
+    state2 = env.step(state2, jp.zeros(env.action_size))
+    assert jp.allclose(state2.data.ctrl, baseline.stand_pose, atol=5e-3), (
+        "zero action should command the authored stand pose"
+    )
+    print("stand anchor check ok (ctrl == stand_pose)")
 
     print("\ntesting vmapped env...")
     n_envs = 1024 * 4
@@ -333,7 +354,7 @@ def main():
     rngs = jax.random.split(rng, n_envs)
     states = reset_fn(rngs)
     print("vmapped reset ok")
-    print("  obs shape:  ", states.obs.shape)  # should be (4096, 25)
+    print("  obs shape:  ", states.obs.shape)  # should be (4096, 27)
 
     actions = jp.zeros((n_envs, env.action_size))
     states = step_fn(states, actions)
@@ -375,22 +396,91 @@ def main():
     print("curriculum counter check ok")
 
     print("\ntesting open-loop gait (untrained, zero modulation)...")
-    states = reset_fn(rngs)
-    cmd = jp.broadcast_to(jp.array([0.5, 0.0, 0.0]), (n_envs, 3))
-    states.info["command"] = cmd
-    x0 = states.data.qpos[:, 0]
-    fallen = jp.zeros((n_envs,), dtype=bool)
-    for _ in range(400):  # 4 s
-        states = step_fn(states, jp.zeros((n_envs, env.action_size)))
-        # re-pin the command each step (env resampling keeps changing it)
-        states.info["command"] = cmd
-        fallen = fallen | states.done
-    dx = float(jax.device_get(jp.mean(states.data.qpos[:, 0] - x0)))
-    frac_fallen = float(jax.device_get(jp.mean(fallen)))
-    print(f"  mean forward displacement: {dx:.3f} m, fallen: {frac_fallen:.2f}")
-    assert dx > 0.05, "gait prior should make forward progress open-loop"
-    assert frac_fallen < 0.5, "over half the robots fell with zero modulation"
-    print("open-loop walk check ok")
+
+    def quat_to_yaw(q):
+        w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+        return jp.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+    def rollout(cmd_vec, n=300):
+        st = reset_fn(rngs)
+        c = jp.broadcast_to(jp.asarray(cmd_vec), (n_envs, 6))
+        st.info["command"] = c
+        x0, y0 = st.data.qpos[:, 0], st.data.qpos[:, 1]
+        yaw0 = quat_to_yaw(st.data.qpos[:, 3:7])
+        fallen = jp.zeros((n_envs,), dtype=bool)
+        cf_sum = 0.0
+        for _ in range(n):
+            st = step_fn(st, jp.zeros((n_envs, env.action_size)))
+            # re-pin the command (env resampling keeps changing it)
+            st.info["command"] = c
+            fallen = fallen | st.done
+            cf_sum = cf_sum + jax.device_get(jp.mean(st.info["contact_frac"]))
+        return (
+            st,
+            float(jax.device_get(jp.mean(st.data.qpos[:, 0] - x0))),
+            float(jax.device_get(jp.mean(st.data.qpos[:, 1] - y0))),
+            float(jax.device_get(jp.mean(quat_to_yaw(st.data.qpos[:, 3:7]) - yaw0))),
+            float(jax.device_get(jp.mean(fallen))),
+            cf_sum / n,
+        )
+
+    st, dx, dy, dyaw, ff, duty = rollout([0.5, 0, 0, 0, 0, 0])
+    print(f"  fwd    [.5,0,0,0,0,0]:  dx={dx:+.3f} dy={dy:+.3f} dyaw={dyaw:+.3f} duty={duty:.2f} fallen={ff:.2f}")
+    assert dx > 0.05 and ff < 0.5, "forward gait should progress open-loop"
+    assert abs(dyaw) < 0.15, (
+        f"PID hold should keep the mean heading centered (dyaw={dyaw:.3f}); "
+        "the residual +-0.12 rad wander is a lightly-damped walking mode — "
+        "the trained policy (tight ang/lat kernels) is its final damper"
+    )
+    assert abs(dy) < 0.10, (
+        f"lateral drift should stay small with the tight sigma (dy={dy:.3f})"
+    )
+
+    st, dx, dy, dyaw, ff, duty = rollout([0.6, 0, 0, 0, 0, 0])
+    print(f"  fast   [.6,0,0,0,0,0]:  dx={dx:+.3f} duty={duty:.2f} fallen={ff:.2f}")
+    assert dx > 0.75 and ff < 0.2, (
+        f"fast walk should track >=0.25 m/s open-loop (got {dx/3:.2f} m/s)"
+    )
+    assert 0.3 <= duty <= 0.65, f"duty factor should stay ~50% (got {duty:.2f})"
+
+    st, dx, dy, dyaw, ff, _ = rollout([-0.3, 0, 0, 0, 0, 0])
+    print(f"  back  [-.3,0,0,0,0,0]:  dx={dx:+.3f} fallen={ff:.2f}")
+    assert dx < -0.03 and ff < 0.5, "backward gait should reverse"
+
+    st, dx, dy, dyaw, ff, _ = rollout([0, 0.25, 0, 0, 0, 0])
+    print(f"  left  [0,.25,0,0,0,0]:  dy={dy:+.3f} fallen={ff:.2f}")
+    assert dy > 0.02 and ff < 0.6, "lateral gait should move left"
+
+    st, dx, dy, dyaw, ff, _ = rollout([0.15, 0, 0, 0, 0, 0])
+    print(f"  slow  [.15,0,0,0,0,0]: dx={dx:+.3f} fallen={ff:.2f}")
+    assert dx > 0.15 and ff < 0.3, (
+        "slow gait should track ~0.15 m/s without skidding"
+    )
+
+    st, dx, dy, dyaw, ff, _ = rollout([0, 0, 0.4, 0, 0, 0])
+    print(f"  yaw   [0,0,.4,0,0,0]: dyaw={dyaw:+.3f} fallen={ff:.2f}")
+    assert 0.95 <= dyaw <= 1.45 and ff < 0.6, (
+        f"yaw should track the heading reference ~1.12 rad (got {dyaw:.2f})"
+    )
+
+    st_hi, *_ = rollout([0, 0, 0, 0.03, 0, 0], n=200)
+    h_hi = float(jax.device_get(jp.mean(st_hi.data.qpos[:, 2])))
+    st_lo, *_ = rollout([0, 0, 0, -0.04, 0, 0], n=200)
+    h_lo = float(jax.device_get(jp.mean(st_lo.data.qpos[:, 2])))
+    print(f"  height: dh=+0.03 -> {h_hi:.3f} m, dh=-0.04 -> {h_lo:.3f} m")
+    assert h_hi - h_lo > 0.03, "commanded height must move the body"
+
+    def quat_to_roll(q):
+        w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+        return jp.arctan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+
+    st_rp, *_ = rollout([0, 0, 0, 0, 0.15, 0], n=250)
+    r_hi = float(jax.device_get(jp.mean(quat_to_roll(st_rp.data.qpos[:, 3:7]))))
+    st_rm, *_ = rollout([0, 0, 0, 0, -0.15, 0], n=250)
+    r_lo = float(jax.device_get(jp.mean(quat_to_roll(st_rm.data.qpos[:, 3:7]))))
+    print(f"  roll: cmd +0.15 -> {r_hi:+.3f} rad, cmd -0.15 -> {r_lo:+.3f} rad")
+    assert r_hi - r_lo > 0.15, "commanded attitude must lean the body"
+    print("open-loop direction/height/attitude checks ok")
 
     print("\ntesting rollout speed...")
     # warmup

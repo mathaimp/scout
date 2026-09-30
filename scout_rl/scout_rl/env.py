@@ -57,6 +57,12 @@ class ScoutEnv:
             [self._mj_model.body(n).pos for n in C.HIP_BODIES]
         )
         self._leg_left = jp.array([True, False, True, False])
+        # IK anchor: gait joint deltas are measured relative to this value,
+        # so the authored stand pose is commanded exactly at zero gait
+        # motion (the planar-IK offset cancels)
+        self._ik_stand = kin.legs_ik(
+            self._default_feet - self._hip_pos, self._leg_left
+        )
         self._joint_lowers = jp.array(self._mj_model.jnt_range[1:, 0])
         self._joint_uppers = jp.array(self._mj_model.jnt_range[1:, 1])
 
@@ -120,11 +126,11 @@ class ScoutEnv:
 
     @property
     def obs_size(self) -> int:
-        return 25
+        return 27
 
     @property
     def action_size(self) -> int:
-        return 14
+        return 13
 
     @property
     def mjx_model(self) -> mjx.Model:
@@ -155,10 +161,15 @@ class ScoutEnv:
         # ctrl: hold stand pose so actuators don't fight reset
         ctrl = self._cfg.stand_pose
 
-        # gait state: clock at zero, no previous steps, unfiltered action
+        # gait state: clock at zero, unfiltered action, yaw frame,
+        # heading reference, and ramped command starting from stand
         t_td = jp.zeros(())
-        prev_steps = jp.zeros((C.NUM_FEET, 3))
-        filtered_action = jp.zeros(14)
+        yaw_acc = jp.zeros(())
+        yaw_ref = jp.zeros(())
+        yaw_integ = jp.zeros(())
+        yaw_dfilt = jp.zeros(())
+        cmd_smooth = jp.zeros(6)
+        filtered_action = jp.zeros(13)
 
         # build mjx data from the pre-allocated template
         data = self._reset_data.replace(qpos=qpos, qvel=qvel, ctrl=ctrl)
@@ -175,7 +186,7 @@ class ScoutEnv:
         observation = obs_fn.get_obs(
             data=data,
             command=command,
-            last_action=jp.zeros(14),
+            last_action=jp.zeros(13),
             imu_site_id=self._imu_site_id,
             gyro_idx=self._gyro_idx,
             phase=jp.zeros(()),
@@ -188,12 +199,16 @@ class ScoutEnv:
         info = {
             "rng": rng,
             "command": command,
-            "last_action": jp.zeros(14),
-            "filtered_action": jp.zeros(14),
+            "last_action": jp.zeros(13),
+            "filtered_action": jp.zeros(13),
             "t_td": t_td,
-            "prev_steps": prev_steps,
+            "yaw_acc": yaw_acc,
+            "yaw_ref": yaw_ref,
+            "yaw_integ": yaw_integ,
+            "yaw_dfilt": yaw_dfilt,
+            "cmd_smooth": cmd_smooth,
             "domain": domain,
-            "action_buffer": jp.zeros((2, 14)),
+            "action_buffer": jp.zeros((2, 13)),
             "step": jp.zeros((), dtype=jp.int32),
             "gstep": jp.zeros((), dtype=jp.int32),
             "feet_air_time": jp.zeros(C.NUM_FEET),
@@ -242,29 +257,109 @@ class ScoutEnv:
             "filtered_action"
         ] + (1.0 - self._cfg.gait_alpha) * applied_action
 
-        # gait parameters from the filtered modulations (upstream scales)
-        clearance = self._cfg.gait_clearance + filtered_action[0] * self._cfg.gait_cd_scale
-        z_body = -filtered_action[1] * self._cfg.gait_z_scale  # feet down == body up
-        residuals = filtered_action[2:].reshape(4, 3) * self._cfg.gait_residual_scale
+        # gait parameters from the filtered modulation (upstream scale)
+        clearance = (
+            self._cfg.gait_clearance + filtered_action[0] * self._cfg.gait_cd_scale
+        )
+        residuals = filtered_action[1:].reshape(4, 3) * self._cfg.gait_residual_scale
 
-        # advance the Bezier gait one control step
-        step_coords, t_td, prev_steps, phase = gait_fn.gait_step(
-            command=state.info["command"],
+        # rate-limit the command the gait sees (the raw command stays in
+        # the obs): kills mid-stride reversals at resamples and ramps
+        # episodes in from stand
+        ramp = jp.array([
+            self._cfg.cmd_ramp_vel * self._cfg.control_dt,
+            self._cfg.cmd_ramp_vel * self._cfg.control_dt,
+            self._cfg.cmd_ramp_wz * self._cfg.control_dt,
+            self._cfg.cmd_ramp_dh * self._cfg.control_dt,
+            self._cfg.cmd_ramp_att * self._cfg.control_dt,
+            self._cfg.cmd_ramp_att * self._cfg.control_dt,
+        ])
+        delta = state.info["command"] - state.info["cmd_smooth"]
+        cmd_smooth = state.info["cmd_smooth"] + jp.clip(delta, -ramp, ramp)
+
+        # heading hold — DEPLOYMENT TWIN (same formula runs on the Pi,
+        # yaw_est from the BNO085 game rotation vector):
+        #   yaw_ref = integral of commanded wz (where the turn should be)
+        #   integ   = clip(integ + err*dt, +-i_limit)   (windup guard)
+        #   wz_gait = clip(wz_cmd - kp*err - ki*integ - kd*yaw_rate_err, wz_lim)
+        # The integrator absorbs any CONSTANT yaw bias (platform
+        # asymmetry, servo zeroing) exactly.
+        # yaw_est here is the sim's true yaw from the last physics step,
+        # matching the timing of a real IMU sample. Privileged info
+        # shapes only the gait's wz — the policy obs stay deployable.
+        yaw_ref = state.info["yaw_ref"] + cmd_smooth[2] * self._cfg.control_dt
+        q = state.data.qpos[3:7]
+        yaw_est = jp.arctan2(
+            2.0 * (q[0] * q[3] + q[1] * q[2]),
+            1.0 - 2.0 * (q[2] ** 2 + q[3] ** 2),
+        )
+        yaw_err = gait_fn.wrap_to_pi(yaw_est - yaw_ref)
+        yaw_integ = jp.clip(
+            state.info["yaw_integ"] + yaw_err * self._cfg.control_dt,
+            -self._cfg.yaw_hold_i_limit,
+            self._cfg.yaw_hold_i_limit,
+        )
+        # derivative of the heading error == measured yaw rate minus the
+        # commanded one (deployable: BNO085 gyro); low-passed so the
+        # stride-frequency gyro content doesn't chatter the correction —
+        # it damps the slow yaw wander of the trot instead
+        yaw_rate_err = state.data.sensordata[self._gyro_idx][2] - cmd_smooth[2]
+        yaw_dfilt = (
+            self._cfg.yaw_hold_d_alpha * state.info["yaw_dfilt"]
+            + (1.0 - self._cfg.yaw_hold_d_alpha) * yaw_rate_err
+        )
+        wz_gait = jp.clip(
+            cmd_smooth[2]
+            - self._cfg.yaw_hold_kp * yaw_err
+            - self._cfg.yaw_hold_ki * yaw_integ
+            - self._cfg.yaw_hold_kd * yaw_dfilt,
+            self._cfg.wz_range[0],
+            self._cfg.wz_range[1],
+        )
+
+        # commanded body height: raising the body means moving the foot
+        # targets DOWN relative to it (hence the negation)
+        z_offset = -cmd_smooth[3]
+
+        # advance the Bezier gait one control step; the yaw frame
+        # integrates the heading-corrected wz_gait
+        yaw_acc = state.info["yaw_acc"] + wz_gait * self._cfg.control_dt
+        step_coords, t_td, phase = gait_fn.gait_step(
+            command=cmd_smooth.at[2].set(wz_gait),
             default_feet=self._default_feet,
             t_td=state.info["t_td"],
-            prev_steps=state.info["prev_steps"],
             dt=self._cfg.control_dt,
             tswing=self._cfg.gait_tswing,
+            tswing_min=self._cfg.gait_tswing_min,
             stride_gain=self._cfg.gait_stride_gain,
             max_stride=self._cfg.gait_max_stride,
             clearance=clearance,
             penetration=self._cfg.gait_penetration,
         )
 
-        # foot targets -> IK -> joint targets (clipped to joint ranges)
+        # foot targets -> IK joint deltas, anchored on the authored stand
+        # pose: the IK's planar-approximation offset cancels exactly, so
+        # zero gait motion commands stand_pose itself. The whole gait
+        # frame rotates by the integrated yaw command (targets rotate
+        # -yaw in body frame -> stance feet drive the body to +yaw).
         foot_targets = self._default_feet + step_coords + residuals
-        foot_targets = foot_targets + jp.array([0.0, 0.0, z_body])
-        motor_targets = kin.legs_ik(foot_targets - self._hip_pos, self._leg_left)
+        foot_targets = foot_targets + jp.array([0.0, 0.0, z_offset])
+        c, s = jp.cos(-yaw_acc * self._cfg.gait_yaw_gain), jp.sin(
+            -yaw_acc * self._cfg.gait_yaw_gain
+        )
+        rot = jp.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        # commanded attitude: body leans + => targets rotate -, yaw first
+        cr, sr = jp.cos(-cmd_smooth[4]), jp.sin(-cmd_smooth[4])
+        rot = rot @ jp.array(
+            [[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]]
+        )
+        cp, sp = jp.cos(-cmd_smooth[5]), jp.sin(-cmd_smooth[5])
+        rot = rot @ jp.array(
+            [[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]]
+        )
+        foot_targets = jax.vmap(lambda f: rot @ f)(foot_targets)
+        q_gait = kin.legs_ik(foot_targets - self._hip_pos, self._leg_left)
+        motor_targets = self._cfg.stand_pose + (q_gait - self._ik_stand)
         motor_targets = jp.clip(motor_targets, self._joint_lowers, self._joint_uppers)
 
         # per-env domain model: only the randomized leaves are batched
@@ -338,17 +433,28 @@ class ScoutEnv:
             data, self._imu_site_id, self._linvel_idx
         )
 
+        # projected gravity of an ideally-attained commanded attitude
+        # (level command => [0, 0, -1], identical to the old behavior)
+        cr, sr = jp.cos(cmd_smooth[4]), jp.sin(cmd_smooth[4])
+        cp, sp = jp.cos(cmd_smooth[5]), jp.sin(cmd_smooth[5])
+        r_cmd = jp.array(
+            [[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]]
+        ) @ jp.array([[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]])
+        gravity_ref = r_cmd.T @ jp.array([0.0, 0.0, -1.0])
+
         rewards = {
             "tracking_lin_vel": rew_fn.tracking_lin_vel(
                 state.info["command"],
                 local_linvel,
-                # kernel tightens gradually (v2's 0.25 -> sigma_end)
-                sigma=self._cfg.sigma_start
+                sigma_fwd=self._cfg.sigma_start
                 + (self._cfg.sigma_end - self._cfg.sigma_start) * s,
+                sigma_lat=self._cfg.sigma_lat,
             ),
             "tracking_ang_vel": rew_fn.tracking_ang_vel(state.info["command"], gyro),
-            "orientation": rew_fn.orientation(gravity_vec),
-            "base_height": rew_fn.base_height(data.qpos, self._cfg.stand_height),
+            "orientation": rew_fn.orientation(gravity_vec, gravity_ref),
+            "base_height": rew_fn.base_height(
+                data.qpos, self._cfg.nominal_height + cmd_smooth[3]
+            ),
             "pose": rew_fn.pose(
                 data.qpos[C.QPOS_JOINT_START :], self._cfg.stand_pose
             ),
@@ -427,7 +533,11 @@ class ScoutEnv:
             "last_action": action,
             "filtered_action": filtered_action,
             "t_td": t_td,
-            "prev_steps": prev_steps,
+            "yaw_acc": yaw_acc,
+            "yaw_ref": yaw_ref,
+            "yaw_integ": yaw_integ,
+            "yaw_dfilt": yaw_dfilt,
+            "cmd_smooth": cmd_smooth,
             "domain": state.info["domain"],
             "action_buffer": action_buffer,
             "step": step,

@@ -1,10 +1,11 @@
 from scout_rl.configs.base import LocomotionConfig
 
-# stage 1 curriculum: forward walking only, but including slow and zero
-# commands — the policy first learns to stand and balance blind, then
-# walks. widen ranges (and restore vy/wz) once forward gait is reliable
+# stage 2 curriculum: all directions + speeds + commanded heights in one
+# command-conditioned policy (playground/WTW style, vs upstream's
+# separate per-direction policies). 10% of sampled commands are zeroed
+# (stand at default height).
 baseline = LocomotionConfig(
-    vx_range=(0.0, 0.8),
-    vy_range=(0.0, 0.0),
-    wz_range=(0.0, 0.0),
+    vx_range=(-0.5, 0.6),
+    vy_range=(-0.3, 0.3),
+    wz_range=(-0.5, 0.5),
 )

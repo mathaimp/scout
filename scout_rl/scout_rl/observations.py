@@ -63,8 +63,8 @@ def get_obs(
     Every dim is measurable on the real robot (IMU + own commands):
       gyro           (3)  body angular rate from IMU
       gravity_vector (3)  body orientation from IMU
-      last_action    (14) most recent gait modulations
-      command        (3)  vx, vy, wz
+      last_action    (13) most recent gait modulations
+      command        (6)  vx, vy, wz, height offset, roll, pitch
       gait_clock     (2)  sin/cos of the Bezier gait phase
     """
     rng_gyro, rng_grav = jax.random.split(rng)

@@ -25,26 +25,17 @@ def q2y(q):
 
 
 def load_policy(ckpt_path, seed=0):
-    from flax import nnx
-    from scout_rl.networks import ActorCritic
-    from scout_rl.train import load_params_like
+    from scout_rl.train import build_policy, load_meta, load_params_like
 
-    with np.load(ckpt_path) as f:
-        meta = {
-            k.split("/", 1)[1]: int(f[k]) for k in f.files if k.startswith("meta/")
-        }
-    model = ActorCritic(
-        meta["obs_size"], meta["action_size"], meta["hidden_size"],
-        rngs=nnx.Rngs(seed),
-    )
-    graphdef, template = nnx.split(model)
+    meta = load_meta(ckpt_path)
+    step, template, init_carry = build_policy(meta, seed=seed)
     params = load_params_like(template, ckpt_path)
 
-    def policy(obs):
-        mean, _, _ = nnx.merge(graphdef, params)(obs)
-        return mean
+    def policy(carry, obs):
+        carry, mean, _, _ = step(params, carry, obs)
+        return carry, mean
 
-    return jax.jit(policy)
+    return policy, init_carry
 
 
 def run(label, ckpt, n_envs=64, steps=1000, randomize=False, cmd=(0.5, 0, 0, 0, 0, 0)):
@@ -52,20 +43,27 @@ def run(label, ckpt, n_envs=64, steps=1000, randomize=False, cmd=(0.5, 0, 0, 0, 
 
     cfg = replace(baseline, randomize=randomize)
     env = ScoutEnv(cfg=cfg, n_envs=n_envs)
-    policy = load_policy(ckpt) if ckpt else None
+    policy, init_carry = (load_policy(ckpt) if ckpt else (None, None))
     reset = jax.jit(jax.vmap(env.reset))
     step = jax.jit(jax.vmap(env.step))
 
     st = reset(jax.random.split(jax.random.PRNGKey(0), n_envs))
     c = jp.broadcast_to(jp.asarray(cmd), (n_envs, 6))
     st.info["command"] = c
+    carry = init_carry(n_envs) if ckpt else None
     yaws, fallen = [], jp.zeros((n_envs,), dtype=bool)
     # one step short of the episode boundary so end-state metrics are
     # measured BEFORE the auto-reset swaps in a fresh episode
     for t in range(steps - 1):
-        a = jp.zeros((n_envs, env.action_size)) if policy is None else policy(st.obs)
+        if policy is None:
+            a = jp.zeros((n_envs, env.action_size))
+        else:
+            carry, a = policy(carry, st.obs)
         st = step(st, a)
         st.info["command"] = c
+        if ckpt:
+            ends = st.done | st.info["truncation"]
+            carry = jp.where(ends[:, None] if carry.ndim > 1 else ends, 0.0, carry)
         fallen = fallen | st.done
         yaws.append(q2y(st.data.qpos[:, 3:7]))
 

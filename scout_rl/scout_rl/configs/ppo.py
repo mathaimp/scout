@@ -6,7 +6,6 @@ class TrainConfig:
     # parallelism / total work
     n_envs: int = 4096
     total_steps: int = 50_000_000  # env steps summed over all envs
-    unroll_length: int = 20  # control steps per rollout before update
 
     # ppo
     gamma: float = 0.99
@@ -19,8 +18,13 @@ class TrainConfig:
     lr: float = 1e-4  # cooled from 3e-4: approx_kl ran ~0.04, target ~0.01
     max_grad_norm: float = 1.0
 
-    # network
+    # network — GRU default (belief state + CPG capacity, v9); the BPTT
+    # window must span a full stride (0.4 s at 100 Hz) for the recurrence
+    # to encode phase
+    net: str = "gru"
     hidden_size: int = 256
+    gru_hidden: int = 128
+    unroll_length: int = 40
 
     # logging / checkpoints
     logdir: str = ""  # empty -> logs/ppo_<timestamp>

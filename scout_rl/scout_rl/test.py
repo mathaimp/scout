@@ -170,6 +170,22 @@ def check_servo_model():
     )
 
 
+def check_foot_symmetry():
+    # the real robot's feet are mirror-symmetric (measured); the sim
+    # must match — asymmetric feet excite yaw hunting every stride
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    d = mujoco.MjData(m)
+    mujoco.mj_resetDataKeyframe(m, d, 0)
+    mujoco.mj_forward(m, d)
+    base = d.qpos[:3]
+    feet = np.array([d.site(n).xpos - base for n in C.FOOT_SITES])
+    for L, R in ((0, 1), (2, 3)):  # FL/FR, BL/BR
+        assert np.allclose(feet[L, 0], feet[R, 0], atol=1e-6), "x asymmetry"
+        assert np.allclose(feet[L, 2], feet[R, 2], atol=1e-6), "z asymmetry"
+        assert np.allclose(feet[L, 1], -feet[R, 1], atol=1e-6), "y asymmetry"
+    print("foot symmetry check ok")
+
+
 def check_ik_roundtrip():
     # FK at the stand keyframe -> IK -> should recover the stand joints
     # (hip exact; elbow/wrist carry the planar-chain approximation)
@@ -284,6 +300,24 @@ def check_domain_randomization():
     )
 
 
+def check_gru_policy():
+    from scout_rl.networks import GruActorCritic
+
+    net = GruActorCritic(27, 13, hidden_size=64, gru_hidden=32)
+    h = net.initial_carry(4)
+    h2, mean, log_std, value = net(h, jp.zeros((4, 27)))
+    assert h2.shape == (4, 32) and mean.shape == (4, 13)
+    assert value.shape == (4,)
+    # recurrence is live: the carry evolves with input
+    h3, _, _, _ = net(h2, jp.zeros((4, 27)) + 0.1)
+    assert not jp.allclose(h2, h3)
+    # boundary-reset semantics used by the rollout
+    done = jp.array([True, False, False, False])
+    h4 = jp.where(done[:, None], 0.0, h3)
+    assert jp.allclose(h4[0], 0.0) and jp.allclose(h4[1], h3[1])
+    print("GRU policy check ok")
+
+
 def gpu_available() -> bool:
     try:
         return len(jax.devices("gpu")) > 0
@@ -301,9 +335,11 @@ def main():
     check_feet_clearance_stance_mask()
     check_total_mass()
     check_servo_model()
+    check_foot_symmetry()
     check_ik_roundtrip()
     check_gait_shape()
     check_wrap_to_pi()
+    check_gru_policy()
     check_domain_randomization()
 
     if not gpu_available():

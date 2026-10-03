@@ -20,8 +20,7 @@ from flax import nnx
 
 from scout_rl.configs.walking import baseline
 from scout_rl.env import ScoutEnv
-from scout_rl.networks import ActorCritic
-from scout_rl.train import load_params_like
+from scout_rl.train import load_meta, load_params_like, build_policy
 
 # GLFW keycodes
 KEY_W, KEY_A, KEY_S, KEY_D = 87, 65, 83, 68
@@ -34,24 +33,19 @@ WZ_LIM = (-0.5, 0.5)
 
 
 def load_policy(ckpt_path):
-    with np.load(ckpt_path) as f:
-        meta = {
-            k.split("/", 1)[1]: int(f[k])
-            for k in f.files
-            if k.startswith("meta/")
-        }
-    model = ActorCritic(
-        meta["obs_size"], meta["action_size"], meta["hidden_size"], rngs=nnx.Rngs(0)
-    )
-    graphdef, template = nnx.split(model)
+    meta = load_meta(ckpt_path)
+    step, template, init_carry = build_policy(meta)
     params = load_params_like(template, ckpt_path)
 
     @jax.jit
-    def policy(obs):
-        mean, _, _ = nnx.merge(graphdef, params)(obs)
-        return mean
+    def policy(carry, obs):
+        # single-env (non-vmapped) play: give the net an explicit batch
+        # axis (GRUCell needs carry/obs batch agreement) and return a flat
+        # (action_size,) action for env.step's delay buffer concat
+        carry, mean, _, _ = step(params, carry, obs[None])
+        return carry, mean[0]
 
-    return policy, meta["obs_size"]
+    return policy, init_carry, int(meta["obs_size"])
 
 
 def make_obs_adapter(env_obs_size, ckpt_obs_size):
@@ -76,16 +70,19 @@ def make_obs_adapter(env_obs_size, ckpt_obs_size):
 
 
 def run_nogui(ckpt_path, cmd, seed, n_steps):
-    policy, ckpt_obs = load_policy(ckpt_path)
+    policy, init_carry, ckpt_obs = load_policy(ckpt_path)
     env = ScoutEnv(cfg=baseline, n_envs=1)
     adapt_obs = make_obs_adapter(env.obs_size, ckpt_obs)
     env_step = jax.jit(env.step)
     state = env.reset(jax.random.PRNGKey(seed))
+    carry = init_carry(1)
 
     ep_ret, ep_len = 0.0, 0
     for i in range(n_steps):
         state.info["command"] = jp.array(cmd)
-        state = env_step(state, policy(adapt_obs(state.obs)))
+        carry, action = policy(carry, adapt_obs(state.obs))
+        state = env_step(state, action)
+        carry = jp.where((state.done | state.info["truncation"])[None], 0.0, carry)
         ep_ret += float(state.reward)
         ep_len += 1
         if state.done or state.info["truncation"]:
@@ -144,11 +141,12 @@ def play(ckpt_path, cmd0, seed):
 
     import mujoco
     import mujoco.viewer
-    policy, ckpt_obs = load_policy(ckpt_path)
+    policy, init_carry, ckpt_obs = load_policy(ckpt_path)
     env = ScoutEnv(cfg=baseline, n_envs=1)
     adapt_obs = make_obs_adapter(env.obs_size, ckpt_obs)
     env_step = jax.jit(env.step)
     state = env.reset(jax.random.PRNGKey(seed))
+    carry = init_carry(1)
 
     mj_data = mujoco.MjData(env._mj_model)
     cmd = np.array(cmd0, dtype=np.float64)
@@ -195,7 +193,11 @@ def play(ckpt_path, cmd0, seed):
         )
         while viewer.is_running():
             state.info["command"] = jp.array(cmd)
-            state = env_step(state, policy(adapt_obs(state.obs)))
+            carry, action = policy(carry, adapt_obs(state.obs))
+            state = env_step(state, action)
+            carry = jp.where(
+                (state.done | state.info["truncation"])[None], 0.0, carry
+            )
             ep_ret += float(state.reward)
             ep_len += 1
 

@@ -168,6 +168,43 @@ def check_joystick():
     print(f"joystick check ok: mapping, deadzones, edges, hot-plug; GLFW backend: {note}")
 
 
+def check_stress_scenarios():
+    from scout_rl.loco import stress as S
+
+    # A1: per-env latency lands in the right slices, as int physics steps,
+    # and the group config's delay buffer is big enough for 150 ms
+    g = S.GROUPS["A1"]
+    cfg = S.group_config(g)
+    labels, cmds, hold, dom = S.build_constant(g, cfg, per=2)
+    per_scen = len(g["cmds"]) * 2
+    assert len(labels) == len(g["scen"]) * per_scen == dom["action_delay"].shape[0]
+    assert dom["action_delay"].dtype == jp.int32
+    i150 = [s for s, _ in g["scen"]].index("150 ms")
+    assert np.all(np.asarray(dom["action_delay"][i150 * per_scen:(i150 + 1) * per_scen]) == 75)
+    assert np.all(np.asarray(dom["action_delay"][:per_scen]) == 38)  # nominal 76 ms
+    assert cfg.sim.max_action_delay_steps >= 75 and cfg.sim.randomize
+    # A4 friction, A5 offsets (fixed magnitude, mixed signs), everything else nominal
+    labels, _, _, dom = S.build_constant(S.GROUPS["A4"], S.group_config(S.GROUPS["A4"]), per=1)
+    k = labels.index("mu 0.2 | fwd .5 hdg")
+    assert np.isclose(float(dom["floor_friction"][k]), 0.2) and np.isclose(float(dom["voltage"][k]), 7.4)
+    labels, _, _, dom = S.build_constant(S.GROUPS["A5"], S.group_config(S.GROUPS["A5"]), per=1)
+    off = np.asarray(dom["joint_offset"][labels.index("offset ±5.0° | back .3")])
+    assert np.allclose(np.abs(off), 5.0 * np.pi / 180) and (off > 0).any() and (off < 0).any()
+    # static groups: pushes and IMU noise go through the config, not the domain
+    assert S.group_config(S.GROUPS["A8_0.8"]).sim.domain.push_vel_range == 0.8
+    assert S.group_config(S.GROUPS["A6b"]).sim.imu.gyro_noise == 2.5 * 0.02
+    # C: schedule shapes; reversal alternates +0.6 / -0.4 every 3 s; twitchy varies per env
+    gc = S.GROUPS["C"]
+    labels, sched, hold = S.build_schedule(gc, S.group_config(gc), per=3)
+    assert sched.shape == (3000, 3 * len(S.C_SCHEDULES), 3)
+    r = labels.index("reversal ±")
+    assert sched[0, r, 0] == np.float32(0.6) and sched[150, r, 0] == np.float32(-0.4)
+    tw = labels.index("twitchy 0.2s")
+    assert not np.allclose(sched[0, tw], sched[0, tw + 1]) and np.allclose(sched[0, tw], sched[9, tw])
+    assert hold[labels.index("straight 60s hdg")] and not hold[r]
+    print(f"stress scenario check ok: {len(S.GROUPS)} groups; overrides, buffers, schedules")
+
+
 def gpu_available() -> bool:
     try:
         return len(jax.devices("gpu")) > 0
@@ -209,6 +246,7 @@ def main():
     check_stance_velocity()
     check_heading_hold()
     check_joystick()
+    check_stress_scenarios()
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping env check")
         return

@@ -147,6 +147,21 @@ def check_servo_speed_cpu():
     print("servo speed check ok")
 
 
+def check_voltage_extrapolation():
+    # 5.0-7.4 V follows the datasheet points; below 5.0 V the 5-6 V segment
+    # extends linearly (stress tests only); above 7.4 V it is clipped
+    s = SimConfig().servo
+    for v, tau, w in ((5.0, 2.84, 8.06), (6.0, 3.14, 8.73), (7.4, 3.43, 9.52)):
+        assert np.isclose(float(s.stall_torque_at(v)), tau) and np.isclose(float(s.no_load_speed_at(v)), w)
+    slope = (3.14 - 2.84) / 1.0
+    assert np.isclose(float(s.stall_torque_at(4.5)), 2.84 - 0.5 * slope)
+    assert float(s.no_load_speed_at(4.0)) < float(s.no_load_speed_at(4.5)) < 8.06
+    assert np.isclose(float(s.stall_torque_at(3.0)), float(s.stall_torque_at(4.0)))  # V_MIN clip
+    assert np.isclose(float(s.stall_torque_at(9.0)), 3.43)
+    print(f"voltage extrapolation check ok: 4.5 V -> {float(s.stall_torque_at(4.5)):.2f} N·m, "
+          f"{float(s.no_load_speed_at(4.5)):.2f} rad/s")
+
+
 # ---------------------------------------------------------------- imu
 def check_imu_model():
     g_true, w_true = jp.array([0.0, 0.0, -1.0]), jp.array([0.1, -0.2, 0.3])
@@ -386,6 +401,7 @@ def main():
     check_delay_buffer()
     check_servo_law()
     check_servo_speed_cpu()
+    check_voltage_extrapolation()
     check_imu_model()
     check_compass_model()
     check_domain_sampling()

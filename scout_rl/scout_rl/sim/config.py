@@ -40,10 +40,15 @@ class ServoConfig:
         (7.4, 3.43, 9.52),
     )
 
+    # below 5.0 V the 5.0-6.0 V segment is extrapolated linearly (DC motor:
+    # torque and speed ~ linear in voltage) — only reached by stress tests
+    V_MIN: ClassVar[float] = 4.0
+
     @staticmethod
     def _interp1(voltage, xs, ys):
-        """3-point piecewise-linear interp, jax-traceable."""
-        voltage = jp.clip(voltage, xs[0], xs[-1])
+        """3-point piecewise-linear interp (linear extrapolation down to
+        V_MIN, clipped above the datasheet max), jax-traceable."""
+        voltage = jp.clip(voltage, ServoConfig.V_MIN, xs[-1])
         upper = ys[1] + (voltage - xs[1]) / (xs[2] - xs[1]) * (ys[2] - ys[1])
         lower = ys[0] + (voltage - xs[0]) / (xs[1] - xs[0]) * (ys[1] - ys[0])
         return jp.where(voltage >= xs[1], upper, lower)
@@ -75,8 +80,10 @@ class ServoConfig:
 
 @dataclass(frozen=True)
 class ImuConfig:
-    """BNO055 in IMUPLUS (accel + gyro fusion, no magnetometer) mode.
+    """BNO055 in NDOF mode (accel + gyro + magnetometer fusion).
 
+    Gyro and gravity feed the policy; the compass-fused yaw only feeds the
+    heading hold (see the compass model in DomainConfig / sim/imu.py).
     Fused outputs arrive at 100 Hz; the fused gravity vector is low-pass
     by construction (accelerometer/gyro blend), modeled as a first-order
     lag. Nominal values are used when randomization is off.

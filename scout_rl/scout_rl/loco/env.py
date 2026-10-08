@@ -21,6 +21,7 @@ import jax
 import jax.numpy as jp
 
 from scout_rl.loco import gait as gait_fn
+from scout_rl.loco import heading as heading_fn
 from scout_rl.loco import kinematics as kin
 from scout_rl.loco.config import LocoConfig
 from scout_rl.sim.core import Sim, SimState
@@ -38,14 +39,6 @@ class LocoState(NamedTuple):
     done: jax.Array  # termination (no bootstrap)
     truncation: jax.Array  # time limit (bootstrap from final critic obs)
     info: dict
-
-
-def _wrap(a):
-    return jp.arctan2(jp.sin(a), jp.cos(a))
-
-
-def _yaw(q):
-    return jp.arctan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
 
 
 class LocoEnv:
@@ -83,7 +76,9 @@ class LocoEnv:
         vx = jax.random.uniform(k[0], minval=c.vx_range[0], maxval=c.vx_range[1])
         vy = jax.random.uniform(k[1], minval=c.vy_range[0], maxval=c.vy_range[1])
         wz = jax.random.uniform(k[2], minval=c.wz_range[0], maxval=c.wz_range[1])
-        heading = jax.random.uniform(k[3], minval=-jp.pi, maxval=jp.pi)
+        # heading mode latches on the measured yaw plus this offset (the
+        # error a disturbance leaves right after latching)
+        offset = jax.random.uniform(k[3], minval=-c.heading_offset, maxval=c.heading_offset)
         u = jax.random.uniform(k[4])
         # modes: 0 free, 1 zero, 2 straight, 3 heading
         mode = jp.where(u < c.p_zero, 1,
@@ -92,13 +87,9 @@ class LocoEnv:
         cmd = jp.array([vx, vy, wz])
         cmd = jp.where(mode == 1, 0.0, cmd)
         cmd = jp.where(mode == 2, cmd * jp.array([1.0, 0.0, 0.0]), cmd)
+        cmd = jp.where(mode == 3, cmd * jp.array([1.0, 1.0, 0.0]), cmd)  # user doesn't steer
         steps = jax.random.uniform(k[5], minval=c.resample_s[0], maxval=c.resample_s[1]) / self.dt
-        return cmd, mode, heading, steps.astype(jp.int32)
-
-    def _heading_wz(self, cmd, mode, heading, yaw):
-        c = self.cfg.cmd
-        wz = jp.clip(c.heading_kp * _wrap(heading - yaw), *c.wz_range)
-        return jp.where(mode == 3, cmd.at[2].set(wz), cmd)
+        return cmd, mode, offset, steps.astype(jp.int32)
 
     # -------------------------------------------------------------- obs
     def _actor_obs(self, gyro, grav, cmd_s, phi, f, last_action, q_target):
@@ -141,9 +132,11 @@ class LocoEnv:
 
     # -------------------------------------------------------------- reset
     def reset(self, rng):
-        k = jax.random.split(rng, 5)
+        k = jax.random.split(rng, 6)
         sim_state = self.sim.reset(k[0], joint_pos=self.q_stand)
-        cmd, mode, heading, timer = self._sample_command(k[1])
+        cmd, mode, offset, timer = self._sample_command(k[1])
+        yaw_meas = self.sim.measure_yaw(sim_state, k[5])
+        heading = heading_fn.wrap(yaw_meas + offset)
         phi = jax.random.uniform(k[2])
         priv = self.sim.privileged(sim_state)
         gyro, grav = self.sim.measure_imu(sim_state, k[3])
@@ -151,7 +144,7 @@ class LocoEnv:
         info = {
             "rng": k[4],
             "cmd": cmd, "cmd_s": jp.zeros(3), "mode": mode, "heading": heading,
-            "timer": timer, "phi": phi, "act_level": jp.zeros(()),
+            "yaw_meas": yaw_meas, "timer": timer, "phi": phi, "act_level": jp.zeros(()),
             "act_filt": zeros_a, "last_action": zeros_a, "prev_action": zeros_a,
             "q_target": self.q_stand, "step": jp.zeros((), jp.int32),
             "rewards": {k_: jp.zeros(()) for k_ in self.cfg.rewards},
@@ -194,16 +187,23 @@ class LocoEnv:
     # -------------------------------------------------------------- step
     def step(self, state: LocoState, action: jax.Array) -> LocoState:
         cfg, g, info = self.cfg, self.cfg.gait, state.info
-        rng, k_sim, k_imu, k_cmd, k_reset = jax.random.split(info["rng"], 5)
+        rng, k_sim, k_imu, k_cmd, k_reset, k_yaw = jax.random.split(info["rng"], 6)
 
         a = jp.clip(action, -1.0, 1.0)
         act_new = info["act_filt"] + self.alpha * (a - info["act_filt"])
 
-        # command: heading loop, resample timer, rate limit (joystick shaping)
-        yaw = _yaw(state.sim.data.qpos[3:7])
-        cmd = self._heading_wz(info["cmd"], info["mode"], info["heading"], yaw)
+        # command: heading hold on the compass yaw (mode 3), then the rate
+        # limit (joystick shaping) — both identical on the robot
+        cmd = info["cmd"]
+        yaw_meas = self.sim.measure_yaw(state.sim, k_yaw)
+        wz_hold, heading = heading_fn.hold_step(
+            info["heading"], yaw_meas, info["yaw_meas"], cmd[2],
+            jp.linalg.norm(cmd[:2]), cfg.cmd)
+        hold = info["mode"] == 3
+        cmd_eff = jp.where(hold, cmd.at[2].set(wz_hold), cmd)
+        heading = jp.where(hold, heading, info["heading"])
         ramp = jp.array([cfg.cmd.ramp_v, cfg.cmd.ramp_v, cfg.cmd.ramp_wz]) * self.dt
-        cmd_s = info["cmd_s"] + jp.clip(cmd - info["cmd_s"], -ramp, ramp)
+        cmd_s = info["cmd_s"] + jp.clip(cmd_eff - info["cmd_s"], -ramp, ramp)
 
         # gait activation: lift feet only when motion is commanded
         speed = jp.linalg.norm(cmd_s[:2]) + 0.15 * jp.abs(cmd_s[2])
@@ -235,14 +235,16 @@ class LocoEnv:
 
         # command resample
         timer = info["timer"] - 1
-        new_cmd, new_mode, new_heading, new_timer = self._sample_command(k_cmd)
+        new_cmd, new_mode, new_offset, new_timer = self._sample_command(k_cmd)
+        new_heading = heading_fn.wrap(yaw_meas + new_offset)
         resample = timer <= 0
         new_info = {
             "rng": rng,
             "cmd": jp.where(resample, new_cmd, cmd),
             "cmd_s": cmd_s,
             "mode": jp.where(resample, new_mode, info["mode"]),
-            "heading": jp.where(resample, new_heading, info["heading"]),
+            "heading": jp.where(resample, new_heading, heading),
+            "yaw_meas": yaw_meas,
             "timer": jp.where(resample, new_timer, timer),
             "phi": phi, "act_level": lvl, "act_filt": act_new,
             "last_action": a, "prev_action": info["last_action"],

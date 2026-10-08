@@ -76,3 +76,23 @@ def read(
     gravity = gravity + gravity_noise * jax.random.normal(rng_a, (3,))
     gravity = gravity / jp.maximum(jp.linalg.norm(gravity), 1e-6)
     return gyro, gravity
+
+
+# ---------------------------------------------------------------- compass
+# Fused NDOF yaw error, state = [wander, accumulated jumps] (rad). The
+# absolute offset is irrelevant to the robot (heading hold latches on the
+# measured yaw); what matters is how the error moves while walking.
+def compass_update(err, wander_std, jump_rate, jump_size, tau, dt, rng):
+    """One control step: OU wander (stationary std wander_std) + jumps."""
+    k_w, k_j, k_s = jax.random.split(rng, 3)
+    a = jp.exp(-dt / tau)
+    wander = a * err[0] + wander_std * jp.sqrt(1.0 - a * a) * jax.random.normal(k_w)
+    jump = jax.random.bernoulli(k_j, jump_rate * dt)
+    size = jax.random.uniform(k_s, minval=-jump_size, maxval=jump_size)
+    return jp.stack([wander, err[1] + jp.where(jump, size, 0.0)])
+
+
+def compass_read(true_yaw, err, noise_std, rng):
+    """Measured yaw in [-pi, pi)."""
+    y = true_yaw + err[0] + err[1] + noise_std * jax.random.normal(rng)
+    return jp.arctan2(jp.sin(y), jp.cos(y))

@@ -25,15 +25,19 @@ wp.init()
 import jax
 import jax.numpy as jp
 
-# (label, [vx, vy, wz], heading-hold?) — heading targets 0 (straight ahead)
+# (label, [vx, vy, wz], heading-hold?) — hold latches on the measured
+# (compass) yaw at the episode start; the env's hold logic runs after that
 COMMANDS = [
     ("stand", [0.0, 0.0, 0.0], False),
     ("fwd .3", [0.3, 0.0, 0.0], False),
+    ("fwd .3 hdg", [0.3, 0.0, 0.0], True),
     ("fwd .5", [0.5, 0.0, 0.0], False),
     ("fwd .5 hdg", [0.5, 0.0, 0.0], True),
     ("fwd .6", [0.6, 0.0, 0.0], False),
     ("back .3", [-0.3, 0.0, 0.0], False),
+    ("back .3 hdg", [-0.3, 0.0, 0.0], True),
     ("left .25", [0.0, 0.25, 0.0], False),
+    ("left .25 hdg", [0.0, 0.25, 0.0], True),
     ("yaw .5", [0.0, 0.0, 0.5], False),
 ]
 
@@ -44,12 +48,12 @@ def _yaw(q):
 
 
 def run(n_per, dt, reset, step, act, pin_cmd, sim_of, privileged, seconds=10.0, window_s=3.0):
-    """Generic rollout. pin_cmd(state, cmd(n,3), hdg(n,)) -> state."""
+    """Generic rollout. pin_cmd(state, cmd(n,3), hdg(n,), first) -> state."""
     k = len(COMMANDS)
     n = k * n_per
     cmd = jp.repeat(jp.array([c[1] for c in COMMANDS], jp.float32), n_per, axis=0)
     hdg = jp.repeat(jp.array([c[2] for c in COMMANDS]), n_per)
-    st = pin_cmd(reset(jax.random.split(jax.random.PRNGKey(0), n)), cmd, hdg)
+    st = pin_cmd(reset(jax.random.split(jax.random.PRNGKey(0), n)), cmd, hdg, True)
     steps, w0 = int(seconds / dt), int(window_s / dt)
 
     fallen = jp.zeros(n, bool)
@@ -57,7 +61,7 @@ def run(n_per, dt, reset, step, act, pin_cmd, sim_of, privileged, seconds=10.0, 
     ctx = None
     for t in range(steps - 1):  # stop before the 10 s auto-reset
         a, ctx = act(st, ctx)
-        st = pin_cmd(step(st, a), cmd, hdg)
+        st = pin_cmd(step(st, a), cmd, hdg, False)
         fallen = fallen | st.done
         if t >= w0:
             s = sim_of(st)
@@ -118,11 +122,12 @@ def eval_loco(cfg, n_per, policy=None, title="loco"):
     reset, step = jax.jit(jax.vmap(env.reset)), jax.jit(jax.vmap(env.step))
     priv = jax.jit(jax.vmap(env.sim.privileged))
 
-    def pin(st, cmd, hdg):
+    def pin(st, cmd, hdg, first):
         info = dict(st.info)
         info["cmd"] = cmd
         info["mode"] = jp.where(hdg, 3, 0).astype(info["mode"].dtype)
-        info["heading"] = jp.zeros_like(info["heading"])
+        if first:  # latch on the compass reading, like pressing "go straight"
+            info["heading"] = info["yaw_meas"]
         info["timer"] = jp.full_like(info["timer"], 10**6)
         return st._replace(info=info)
 
@@ -148,7 +153,7 @@ def eval_legacy(n_per, ckpt):
     priv = jax.jit(jax.vmap(env.sim.privileged))
     fwd, init_carry = load_policy(ckpt)
 
-    def pin(st, cmd, hdg):
+    def pin(st, cmd, hdg, first):
         # legacy has its own heading hold built in; commands are 6-dim
         st.info["command"] = jp.concatenate([cmd, jp.zeros((cmd.shape[0], 3))], axis=1)
         return st

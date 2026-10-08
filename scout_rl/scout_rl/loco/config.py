@@ -43,8 +43,15 @@ class CommandConfig:
     resample_s: tuple = (4.0, 10.0)  # random interval between resamples
     p_zero: float = 0.1  # stand still
     p_straight: float = 0.2  # pure forward/backward (vy = wz = 0)
-    p_heading: float = 0.3  # wz from a heading target (P loop on yaw)
-    heading_kp: float = 1.0
+    # heading hold (loco/heading.py) on the BNO055 compass yaw. 30% kept:
+    # v1 already tracked perfectly in this mode, and its small slow wz is
+    # covered by free-mode wz commands too.
+    p_heading: float = 0.3
+    heading_kp: float = 1.0  # rad/s per rad of heading error
+    heading_wz_max: float = 0.3  # rad/s, correction cap (gentle, never sharp)
+    heading_deadband: float = 0.035  # rad (2°), ignore smaller errors
+    heading_jump: float = 0.1  # rad, one-step compass jump -> re-latch
+    heading_offset: float = 0.2  # rad, initial error after latching (disturbance)
     # rate limits on the command the gait/policy see (joystick shaping,
     # identical on the robot)
     ramp_v: float = 1.0  # m/s^2
@@ -105,7 +112,7 @@ class PPOConfig:
     lam: float = 0.95
     clip: float = 0.2
     value_coef: float = 1.0
-    entropy_coef: float = 0.005
+    entropy_coef: float = 0.002  # 0.005 let std drift up after the v1 plateau
     est_coef: float = 1.0  # estimator supervised loss weight
     lr: float = 1e-3
     desired_kl: float = 0.01  # adaptive lr (rsl_rl schedule)

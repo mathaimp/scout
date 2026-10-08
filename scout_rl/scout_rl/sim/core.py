@@ -36,6 +36,7 @@ class SimState(NamedTuple):
     domain: dict  # per-episode randomization draw
     torque: jax.Array  # (12,) servo torque on the last physics step
     qacc_sq: jax.Array  # (12,) joint accel², mean over the last control period
+    yaw_err: jax.Array  # (2,) compass error state [wander, jumps]
     step: jax.Array  # control steps since reset
 
 
@@ -133,6 +134,7 @@ class Sim:
             domain=domain,
             torque=jp.zeros(C.NUM_JOINTS),
             qacc_sq=jp.zeros(C.NUM_JOINTS),
+            yaw_err=jp.zeros(2),
             step=jp.zeros((), jp.int32),
         )
 
@@ -166,9 +168,15 @@ class Sim:
         if target.ndim == 1:
             target = jp.broadcast_to(target, (cfg.n_substeps, C.NUM_JOINTS))
 
+        rng_push, rng_compass = jax.random.split(rng)
         data = state.data
         if cfg.pushes:
-            data = self._push(data, rng)
+            data = self._push(data, rng_push)
+        dr = cfg.domain
+        yaw_err = imu_fn.compass_update(
+            state.yaw_err, domain["compass_wander"], domain["compass_jump_rate"],
+            dr.compass_jump_size, dr.compass_wander_tau, cfg.control_dt, rng_compass,
+        )
 
         def substep(carry, target):
             data, buf, imu_buf, grav_filt = carry
@@ -208,6 +216,7 @@ class Sim:
             grav_filt=grav_filt,
             torque=taus[-1],
             qacc_sq=jp.mean(qacc_sq, axis=0),
+            yaw_err=yaw_err,
             step=state.step + 1,
         )
 
@@ -224,6 +233,12 @@ class Sim:
             self.cfg.imu.gyro_noise,
             self.cfg.imu.gravity_noise,
         )
+
+    def measure_yaw(self, state: SimState, rng: jax.Array) -> jax.Array:
+        """Heading as the BNO055 NDOF fusion would report it (rad)."""
+        q = state.data.qpos[3:7]
+        true_yaw = jp.arctan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
+        return imu_fn.compass_read(true_yaw, state.yaw_err, state.domain["compass_noise"], rng)
 
     def privileged(self, state: SimState) -> dict:
         """True state for the critic / estimator targets (never the actor)."""

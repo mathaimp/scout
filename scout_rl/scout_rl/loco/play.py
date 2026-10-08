@@ -5,8 +5,9 @@
     add --nominal to disable randomization/pushes
 
 Physics runs on the GPU env (servo delay, DR, IMU model); the CPU model
-only renders. Keys: W/S vx ±0.1, A/D vy ±0.1, Q/E wz ±0.1,
-H toggle heading hold (straight-line lock), Space stand.
+only renders. Keys: W/S vx ±0.1, A/D vy ±0.1, Q/E wz ±0.1, Space stand,
+H toggle heading hold (on by default: keeps the heading when you aren't
+steering; Q/E steer and the hold re-latches when wz returns to 0).
 """
 
 import argparse
@@ -59,7 +60,8 @@ def main():
 
     cmd = np.array(args.cmd, dtype=np.float32)
     lim = [cfg.cmd.vx_range, cfg.cmd.vy_range, cfg.cmd.wz_range]
-    hold = [False]
+    hold = [True]
+    relatch = [True]
 
     def key(k):
         idx = {KEY_W: (0, 0.1), KEY_S: (0, -0.1), KEY_A: (1, 0.1), KEY_D: (1, -0.1),
@@ -71,32 +73,31 @@ def main():
             cmd[:] = 0.0
         elif k == KEY_H:
             hold[0] = not hold[0]
+            relatch[0] = hold[0]
         print(f"cmd vx={cmd[0]:+.1f} vy={cmd[1]:+.1f} wz={cmd[2]:+.1f} "
               f"heading-hold={'on' if hold[0] else 'off'}", flush=True)
 
-    def pin(st, heading):
+    def pin(st):
         info = dict(st.info)
         info["cmd"] = jp.array(cmd)
         info["mode"] = jp.array(3 if hold[0] else 0, info["mode"].dtype)
-        info["heading"] = jp.array(heading, info["heading"].dtype)
+        if relatch[0]:  # (re)latch on the current compass reading
+            info["heading"] = info["yaw_meas"]
+            relatch[0] = False
         info["timer"] = jp.array(10**6, info["timer"].dtype)
         return st._replace(info=info)
 
     m = env.sim.mj_model
     d = mujoco.MjData(m)
-    heading = 0.0
     next_t = time.perf_counter()
     with mujoco.viewer.launch_passive(m, d, key_callback=key) as viewer:
         print("keys: W/S vx, A/D vy, Q/E yaw, H heading hold, Space stand", flush=True)
         while viewer.is_running():
-            if not hold[0]:  # heading target follows the robot until locked
-                q = np.asarray(st.sim.data.qpos[3:7])
-                heading = float(np.arctan2(2 * (q[0] * q[3] + q[1] * q[2]),
-                                           1 - 2 * (q[2] ** 2 + q[3] ** 2)))
-            st = pin(st, heading)
+            st = pin(st)
             st = step(st, policy(st.obs["actor"]))
             if bool(st.done):
                 print("fell — episode reset", flush=True)
+                relatch[0] = hold[0]
             d.qpos[:], d.qvel[:] = jax.device_get([st.sim.data.qpos, st.sim.data.qvel])
             mujoco.mj_forward(m, d)
             viewer.sync()

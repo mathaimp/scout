@@ -80,6 +80,38 @@ def check_stance_velocity():
     print("stance velocity check ok: feet sweep at exactly -(v + w x r)")
 
 
+def check_heading_hold():
+    from scout_rl.loco import heading as hd
+    from scout_rl.loco.config import CommandConfig
+
+    c = CommandConfig()
+    walk = 0.4
+    # small error inside the deadband: no correction
+    wz, t = hd.hold_step(0.0, 0.02, 0.02, 0.0, walk, c)
+    assert float(wz) == 0.0 and float(t) == 0.0
+    # outside: kp on the excess, sign turns back toward the target
+    wz, _ = hd.hold_step(0.0, 0.135, 0.135, 0.0, walk, c)
+    assert np.isclose(float(wz), -c.heading_kp * (0.135 - c.heading_deadband), atol=1e-6), wz
+    # large error: capped
+    wz, _ = hd.hold_step(0.0, 1.5, 1.5, 0.0, walk, c)
+    assert np.isclose(float(wz), -c.heading_wz_max), wz
+    # standing: no correction, target kept
+    wz, t = hd.hold_step(0.0, 0.5, 0.5, 0.0, 0.0, c)
+    assert float(wz) == 0.0 and float(t) == 0.0
+    # steering: user wz passes through, target follows the robot
+    wz, t = hd.hold_step(0.0, 0.7, 0.7, 0.3, walk, c)
+    assert np.isclose(float(wz), 0.3) and np.isclose(float(t), 0.7)
+    # compass jump: re-latch instead of turning toward a bogus error
+    wz, t = hd.hold_step(0.0, 0.3, 0.0, 0.0, walk, c)
+    assert float(wz) == 0.0 and np.isclose(float(t), 0.3)
+    # wrap-around: target +178.5°, yaw -178.5° is a 3° error the short
+    # way (negative turn), not 357° the long way
+    e = 0.026
+    wz, _ = hd.hold_step(jp.pi - e, -jp.pi + e, -jp.pi + e, 0.0, walk, c)
+    assert np.isclose(float(wz), -c.heading_kp * (2 * e - c.heading_deadband), atol=1e-5), wz
+    print("heading hold check ok: deadband, gain, cap, standing, steering, re-latch, wrap")
+
+
 def gpu_available() -> bool:
     try:
         return len(jax.devices("gpu")) > 0
@@ -119,6 +151,7 @@ def main():
     check_kinematics_exact()
     check_gait_continuity()
     check_stance_velocity()
+    check_heading_hold()
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping env check")
         return

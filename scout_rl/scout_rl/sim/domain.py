@@ -36,6 +36,10 @@ def nominal_domain(cfg: SimConfig) -> dict:
         ),
         "gyro_bias": jp.zeros(3),
         "imu_tilt": jp.zeros(2),
+        # perfect compass
+        "compass_wander": jp.array(0.0),
+        "compass_noise": jp.array(0.0),
+        "compass_jump_rate": jp.array(0.0),
     }
 
 
@@ -44,7 +48,7 @@ def sample_domain(rng: jax.Array, cfg: SimConfig) -> dict:
     if not cfg.randomize:
         return nominal_domain(cfg)
     dr = cfg.domain
-    k = iter(jax.random.split(rng, 14))
+    k = iter(jax.random.split(rng, 17))
 
     def u(lo, hi, shape=()):
         return jax.random.uniform(next(k), shape=shape, minval=lo, maxval=hi)
@@ -69,6 +73,9 @@ def sample_domain(rng: jax.Array, cfg: SimConfig) -> dict:
         "gravity_alpha": imu_fn.lag_alpha(u(*dr.gravity_lag_range_s), cfg.physics_dt),
         "gyro_bias": u(-dr.gyro_bias_range, dr.gyro_bias_range, (3,)),
         "imu_tilt": u(-dr.imu_tilt_range, dr.imu_tilt_range, (2,)),
+        "compass_wander": u(*dr.compass_wander_range),
+        "compass_noise": u(*dr.compass_noise_range),
+        "compass_jump_rate": u(*dr.compass_jump_rate_range),
     }
 
 

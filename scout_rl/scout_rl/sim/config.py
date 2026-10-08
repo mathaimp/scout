@@ -128,6 +128,15 @@ class DomainConfig:
     gyro_bias_range: float = 0.02  # rad/s, per axis
     imu_tilt_range: float = 0.035  # rad (2°), mounting roll/pitch error
 
+    # compass (BNO055 NDOF fused yaw): servo currents / steel distort the
+    # field near the IMU -> slow wander, read noise, and jumps when the
+    # background magnetometer calibration updates. Per-episode levels.
+    compass_wander_range: tuple = (0.0, 0.052)  # rad (0-3°), OU stationary std
+    compass_wander_tau: float = 2.0  # s, OU correlation time
+    compass_noise_range: tuple = (0.0, 0.017)  # rad (0-1°), white noise std
+    compass_jump_rate_range: tuple = (0.0, 0.05)  # jumps per second
+    compass_jump_size: float = 0.17  # rad (±10°), uniform jump magnitude
+
     # external pushes (base velocity kicks, legged_gym style)
     push_interval_s: float = 4.0  # mean time between pushes
     push_vel_range: float = 0.3  # m/s, max xy kick

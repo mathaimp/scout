@@ -158,6 +158,31 @@ def check_imu_model():
     print("IMU model check ok: lag, delay, tilt, bias, unit gravity")
 
 
+def check_compass_model():
+    # perfect when the levels are 0; OU wander has the configured
+    # stationary std; jumps arrive at ~rate; readings wrap to [-pi, pi)
+    dt, tau, n = 0.02, 2.0, 4000
+    step = jax.jit(jax.vmap(
+        lambda e, k, w, r: imu_fn.compass_update(e, w, r, 0.17, tau, dt, k)))
+    err = jp.zeros((n, 2))
+    w_std = jp.full(n, 0.05)
+    rate = jp.full(n, 0.05)
+    keys = jax.random.split(jax.random.PRNGKey(0), 1500)
+    for k in keys:  # 30 s per env
+        err = step(err, jax.random.split(k, n), w_std, rate)
+    wander = float(jp.std(err[:, 0]))
+    jumped = float(jp.mean(err[:, 1] != 0.0))
+    expect_jumped = 1.0 - np.exp(-0.05 * 30.0)
+    assert abs(wander - 0.05) < 0.005, wander
+    assert abs(jumped - expect_jumped) < 0.04, (jumped, expect_jumped)
+    zero = imu_fn.compass_update(jp.zeros(2), 0.0, 0.0, 0.17, tau, dt, jax.random.PRNGKey(1))
+    assert jp.all(zero == 0.0)
+    y = imu_fn.compass_read(jp.pi - 0.01, jp.array([0.02, 0.0]), 0.0, jax.random.PRNGKey(2))
+    assert np.isclose(float(y), -jp.pi + 0.01, atol=1e-5), y
+    print(f"compass model check ok: wander std {wander:.3f} (cfg 0.05), "
+          f"jumped within 30 s {jumped:.2f} (expect {expect_jumped:.2f}), wraps")
+
+
 # ---------------------------------------------------------------- domain
 def check_domain_sampling():
     cfg = SimConfig()
@@ -346,6 +371,7 @@ def main():
     check_servo_law()
     check_servo_speed_cpu()
     check_imu_model()
+    check_compass_model()
     check_domain_sampling()
 
     if not gpu_available():

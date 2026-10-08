@@ -2,10 +2,9 @@
 
     python -m scout_rl.loco.evaluate --ckpt logs/loco_xxx/ckpt_N.npz
     python -m scout_rl.loco.evaluate --open-loop          # generator alone
-    python -m scout_rl.loco.evaluate --legacy             # v9 on the same sim
 
 All metrics come from the simulated robot (never from the controller),
-so the legacy Bezier policy and the new method are measured identically:
+so any controller (policy or bare generator) is measured identically:
   track    achieved / commanded speed along the commanded axis
   fall%    episodes that terminated
   yaw°     |heading change| at the end (straight commands)
@@ -140,35 +139,6 @@ def eval_loco(cfg, n_per, policy=None, title="loco"):
     return rows
 
 
-# ------------------------------------------------------------------ legacy
-def eval_legacy(n_per, ckpt):
-    from scout_rl.configs.walking import baseline
-    from scout_rl.legacy_on_sim import LegacyOnSimEnv, load_policy
-    from scout_rl.sim.config import SimConfig
-
-    sim_cfg = SimConfig(control_dt=baseline.control_dt)  # full Phase-1 DR, 76 ms
-    env = LegacyOnSimEnv(replace(baseline, randomize=False), sim_cfg,
-                         len(COMMANDS) * n_per, imu_model=True)
-    reset, step = jax.jit(jax.vmap(env.reset)), jax.jit(jax.vmap(env.step))
-    priv = jax.jit(jax.vmap(env.sim.privileged))
-    fwd, init_carry = load_policy(ckpt)
-
-    def pin(st, cmd, hdg, first):
-        # legacy has its own heading hold built in; commands are 6-dim
-        st.info["command"] = jp.concatenate([cmd, jp.zeros((cmd.shape[0], 3))], axis=1)
-        return st
-
-    def act(st, ctx):
-        h = init_carry(st.obs.shape[0]) if ctx is None else ctx
-        h, a = fwd(h, st.obs)
-        return a, h
-
-    rows = run(n_per, baseline.control_dt, reset, step, act, pin,
-               lambda st: env._unpack(st), priv)
-    print_rows(f"legacy v9 on Phase-1 sim ({ckpt})", rows)
-    return rows
-
-
 def load_loco_policy(ckpt):
     from scout_rl.loco.networks import load_actor
 
@@ -181,8 +151,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ckpt", default="")
     p.add_argument("--open-loop", action="store_true")
-    p.add_argument("--legacy", action="store_true")
-    p.add_argument("--legacy-ckpt", default="logs/ppo_bezier_dr_v9/ckpt_99942400.npz")
     p.add_argument("--per-cmd", type=int, default=32)
     p.add_argument("--nominal", action="store_true", help="no randomization/pushes")
     args = p.parse_args()
@@ -190,8 +158,6 @@ def main():
     cfg = LocoConfig()
     if args.nominal:
         cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
-    if args.legacy:
-        eval_legacy(args.per_cmd, args.legacy_ckpt)
     if args.open_loop:
         eval_loco(cfg, args.per_cmd, None, "generator only (zero action)")
     if args.ckpt:

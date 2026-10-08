@@ -41,24 +41,3 @@ HIP_BODIES = [
 # Leg index groupings into qpos[7:] / qvel[6:]
 UPPER_JOINTS = jp.array([1, 4, 7, 10])
 LOWER_JOINTS = jp.array([2, 5, 8, 11])
-
-# Joint limits from MJCF
-JOINT_LIMITS = jp.array(
-    [
-        [-1.04, 1.04],  # fl_hip
-        [-1.5708, 2.59],  # fl_upper
-        [-2.9, 1.5708],  # fl_lower
-        [-1.04, 1.04],  # fr_hip
-        [-1.5708, 2.59],  # fr_upper
-        [-2.9, 1.5708],  # fr_lower
-        [-1.04, 1.04],  # bl_hip
-        [-1.5708, 2.59],  # bl_upper
-        [-2.9, 1.5708],  # bl_lower
-        [-1.04, 1.04],  # br_hip
-        [-1.5708, 2.59],  # br_upper
-        [-2.9, 1.5708],  # br_lower
-    ]
-)
-
-# Command norm below this counts as "stand still" (used by reward terms)
-ZERO_CMD_THRESHOLD = 0.05

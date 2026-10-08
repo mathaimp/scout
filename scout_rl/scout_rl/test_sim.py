@@ -52,6 +52,21 @@ def check_hip_com():
     print("hip COM check ok: inboard of the upper-leg joint, mass unchanged (2.96 kg)")
 
 
+def check_foot_symmetry():
+    # the real robot's feet are mirror-symmetric (measured); the sim must
+    # match — asymmetric feet excite yaw hunting every stride
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    d = mujoco.MjData(m)
+    mujoco.mj_resetDataKeyframe(m, d, 0)
+    mujoco.mj_forward(m, d)
+    feet = np.array([d.site(n).xpos - d.qpos[:3] for n in C.FOOT_SITES])
+    for left, right in ((0, 1), (2, 3)):  # FL/FR, BL/BR
+        assert np.allclose(feet[left, 0], feet[right, 0], atol=1e-6), "x asymmetry"
+        assert np.allclose(feet[left, 2], feet[right, 2], atol=1e-6), "z asymmetry"
+        assert np.allclose(feet[left, 1], -feet[right, 1], atol=1e-6), "y asymmetry"
+    print("foot symmetry check ok")
+
+
 # ---------------------------------------------------------------- servo
 def check_delay_buffer():
     buf = servo_fn.init_target_buffer(jp.zeros(2), 10)
@@ -367,6 +382,7 @@ def check_mjx_batch_stand():
 def main():
     check_floor_friction_priority()
     check_hip_com()
+    check_foot_symmetry()
     check_delay_buffer()
     check_servo_law()
     check_servo_speed_cpu()

@@ -35,10 +35,41 @@ import jax.numpy as jp
 from scout_rl.loco.config import LocoConfig
 from scout_rl.loco.env import LocoEnv
 from scout_rl.loco.joystick import SCALES, Gamepad, stick_command
-from scout_rl.play import _preload_nix_gl
 
 KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E = 87, 65, 83, 68, 81, 69
 KEY_H, KEY_R, KEY_SPACE = 72, 82, 32
+
+
+def _preload_nix_gl():
+    """Defeat conda RPATH for GL sonames on nix hosts.
+
+    Conda python extension modules carry a DT_RPATH into the pixi lib dir,
+    which beats LD_LIBRARY_PATH for their dlopen calls — so glfw would get
+    conda's libEGL/libGLX even with nix paths first. Preloading the nix
+    glvnd libs by absolute path (RTLD_GLOBAL) makes later soname dlopens
+    resolve to these already-loaded ones. No-op outside the nix env
+    (SCOUT_NIX_LIBS unset, e.g. docker).
+    """
+    import ctypes
+
+    libs_dir = os.environ.get("SCOUT_NIX_LIBS", "")
+    if not libs_dir:
+        return
+    for soname in (
+        "libGLdispatch.so.0",
+        "libOpenGL.so.0",
+        "libEGL.so.1",
+        "libGLX.so.0",
+        "libGL.so.1",
+    ):
+        for d in libs_dir.split(":"):
+            path = os.path.join(d, soname)
+            if os.path.exists(path):
+                try:
+                    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+                except OSError:
+                    pass
+                break
 
 
 def main():

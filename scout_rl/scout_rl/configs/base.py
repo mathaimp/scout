@@ -1,65 +1,9 @@
 from dataclasses import dataclass, field
-from typing import ClassVar, Tuple
 
-import jax
 import jax.numpy as jp
 from scout_rl.rewards import DEFAULT_WEIGHTS
-
-
-@dataclass(frozen=True)
-class ServoConfig:
-    """REES52 DS3235MG (35 kg·cm, 270°) metal-gear digital position servo.
-
-    PWM-in only — the real servo reports nothing back, which is why the
-    observation vector carries no joint state. Datasheet values at three
-    bus voltages; other voltages interpolate linearly:
-
-        5.0 V: 2.84 N·m stall, 8.06 rad/s no-load (0.13 s/60°)
-        6.0 V: 3.14 N·m stall, 8.73 rad/s no-load (0.12 s/60°)
-        7.4 V: 3.43 N·m stall, 9.52 rad/s no-load (0.11 s/60°)
-
-    tau_stall / omega_noload ≈ 0.36 N·m·s/rad at every voltage — the
-    linear DC-motor model holds, so the back-EMF speed limit is modeled
-    as joint damping = tau/omega: with actuator torque clamped at stall,
-    the terminal joint speed is exactly no_load_speed.
-    """
-
-    voltage: float = 7.4
-    kp: float = 40.0  # internal P gain of the servo's controller
-
-    _CURVE: ClassVar[Tuple[Tuple[float, float, float], ...]] = (
-        (5.0, 2.84, 8.06),
-        (6.0, 3.14, 8.73),
-        (7.4, 3.43, 9.52),
-    )
-
-    @staticmethod
-    def _interp1(voltage, xs, ys):
-        """3-point piecewise-linear interp, jax-traceable."""
-        voltage = jp.clip(voltage, xs[0], xs[-1])
-        upper = ys[1] + (voltage - xs[1]) / (xs[2] - xs[1]) * (ys[2] - ys[1])
-        lower = ys[0] + (voltage - xs[0]) / (xs[1] - xs[0]) * (ys[1] - ys[0])
-        return jp.where(voltage >= xs[1], upper, lower)
-
-    def stall_torque_at(self, voltage) -> jax.Array:
-        vs, taus, _ = zip(*self._CURVE)
-        return self._interp1(voltage, vs, taus)
-
-    def no_load_speed_at(self, voltage) -> jax.Array:
-        vs, _, omegas = zip(*self._CURVE)
-        return self._interp1(voltage, vs, omegas)
-
-    @property
-    def stall_torque(self) -> float:
-        return float(self.stall_torque_at(self.voltage))
-
-    @property
-    def no_load_speed(self) -> float:
-        return float(self.no_load_speed_at(self.voltage))
-
-    @property
-    def emf_damping(self) -> float:
-        return self.stall_torque / self.no_load_speed
+# single source of truth for the servo model, shared with the sim layer
+from scout_rl.sim.config import ServoConfig  # noqa: F401
 
 
 @dataclass

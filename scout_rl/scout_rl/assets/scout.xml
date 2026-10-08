@@ -54,8 +54,14 @@
     <geom size="0.0125 0.0375 0.0425" pos="0.1 0 0" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.1" rgba="0.1 0.1 0.1 1"/>
     <geom pos="-0.16 0.035 -0.045" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="Back_Bracket"/>
     <geom size="0.0125 0.0375 0.0425" pos="-0.1 0 0" quat="0.707107 0 0 0.707107" type="box" group="3" mass="0.1" rgba="0.1 0.1 0.1 1"/>
+    <!-- hip inertial: upstream URDF had pos (0, +-0.075, 0), outside its
+         own collision box (centre y=0.01) and ~4 cm outboard of the two
+         shoulder servos (~120 g of the 0.2 kg). Moved to the hip mesh's
+         volumetric centroid (0.015, +-0.032, -0.010). Mass unchanged; the
+         box-derived diaginertia is kept (uniform-density mesh inertia
+         overstates it ~2.5x since the mass is concentrated in the servos). -->
     <body name="front_left_hip" pos="0.0915 0.0394 0.022">
-      <inertial pos="0 0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
+      <inertial pos="0.015 0.032 -0.01" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
       <joint name="front_left_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 -0.0044 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
@@ -76,7 +82,7 @@
       </body>
     </body>
     <body name="front_right_hip" pos="0.0915 -0.0394 0.022">
-      <inertial pos="0 -0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
+      <inertial pos="0.015 -0.032 -0.01" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
       <joint name="front_right_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 0.074 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 -0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
@@ -97,7 +103,7 @@
       </body>
     </body>
     <body name="back_left_hip" pos="-0.1365 0.0394 0.022">
-      <inertial pos="0 0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
+      <inertial pos="0.015 0.032 -0.01" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
       <joint name="back_left_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 -0.0044 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
@@ -118,7 +124,7 @@
       </body>
     </body>
     <body name="back_right_hip" pos="-0.1365 -0.0394 0.022">
-      <inertial pos="0 -0.075 0" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
+      <inertial pos="0.015 -0.032 -0.01" mass="0.2" diaginertia="0.000140833 0.000112083 0.000112083"/>
       <joint name="back_right_hip" pos="0 0 0" axis="1 0 0" range="-1.04 1.04" actuatorfrcrange="-3.43 3.43"/>
       <geom pos="-0.25 0.074 -0.067" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_HIP"/>
       <geom size="0.025 0.0325 0.0325" pos="0.015 -0.01 -0.01" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>

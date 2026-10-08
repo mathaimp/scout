@@ -1,0 +1,171 @@
+"""Simulator-layer configuration: servo, IMU, delays, domain randomization.
+
+Everything here describes the ROBOT and its sensors, not a policy. The
+policy/env layer (gait, observations, rewards) builds on top of this.
+"""
+
+from dataclasses import dataclass, field
+from typing import ClassVar, Tuple
+
+import jax
+import jax.numpy as jp
+
+
+@dataclass(frozen=True)
+class ServoConfig:
+    """REES52 DS3235MG (35 kg·cm, 270°) metal-gear digital position servo.
+
+    PWM-in only — the real servo reports nothing back, which is why the
+    observation vector carries no joint state. Datasheet values at three
+    bus voltages; other voltages interpolate linearly:
+
+        5.0 V: 2.84 N·m stall, 8.06 rad/s no-load (0.13 s/60°)
+        6.0 V: 3.14 N·m stall, 8.73 rad/s no-load (0.12 s/60°)
+        7.4 V: 3.43 N·m stall, 9.52 rad/s no-load (0.11 s/60°)
+
+    tau_stall / omega_noload ≈ 0.36 N·m·s/rad at every voltage — the
+    linear DC-motor model holds, so the back-EMF speed limit is modeled
+    as joint damping = tau/omega: with actuator torque clamped at stall,
+    the terminal joint speed is exactly no_load_speed.
+    """
+
+    voltage: float = 7.4
+    kp: float = 40.0  # internal P gain of the servo's controller (N·m/rad)
+    # datasheet deadband 2 µs on a 2000 µs / 270° span = 0.27°
+    deadband: float = 0.0047  # rad
+
+    _CURVE: ClassVar[Tuple[Tuple[float, float, float], ...]] = (
+        (5.0, 2.84, 8.06),
+        (6.0, 3.14, 8.73),
+        (7.4, 3.43, 9.52),
+    )
+
+    @staticmethod
+    def _interp1(voltage, xs, ys):
+        """3-point piecewise-linear interp, jax-traceable."""
+        voltage = jp.clip(voltage, xs[0], xs[-1])
+        upper = ys[1] + (voltage - xs[1]) / (xs[2] - xs[1]) * (ys[2] - ys[1])
+        lower = ys[0] + (voltage - xs[0]) / (xs[1] - xs[0]) * (ys[1] - ys[0])
+        return jp.where(voltage >= xs[1], upper, lower)
+
+    def stall_torque_at(self, voltage) -> jax.Array:
+        vs, taus, _ = zip(*self._CURVE)
+        return self._interp1(voltage, vs, taus)
+
+    def no_load_speed_at(self, voltage) -> jax.Array:
+        vs, _, omegas = zip(*self._CURVE)
+        return self._interp1(voltage, vs, omegas)
+
+    @property
+    def stall_torque(self) -> float:
+        return float(self.stall_torque_at(self.voltage))
+
+    @property
+    def no_load_speed(self) -> float:
+        return float(self.no_load_speed_at(self.voltage))
+
+    @property
+    def emf_damping(self) -> float:
+        return self.stall_torque / self.no_load_speed
+
+    @property
+    def max_stall_torque(self) -> float:
+        return self._CURVE[-1][1]
+
+
+@dataclass(frozen=True)
+class ImuConfig:
+    """BNO055 in IMUPLUS (accel + gyro fusion, no magnetometer) mode.
+
+    Fused outputs arrive at 100 Hz; the fused gravity vector is low-pass
+    by construction (accelerometer/gyro blend), modeled as a first-order
+    lag. Nominal values are used when randomization is off.
+    """
+
+    gyro_noise: float = 0.02  # rad/s, white gaussian std per read
+    gravity_noise: float = 0.02  # unit-vector component std per read
+    # nominal (non-randomized) sensor latency and fusion lag
+    delay_s: float = 0.004
+    gravity_lag_s: float = 0.010
+
+
+@dataclass(frozen=True)
+class DomainConfig:
+    """Per-episode randomization ranges (sampled at reset).
+
+    Ranges are uniform. Physical rationale per line; sources: DS3235MG
+    datasheet, Mini Pupper 2 latency study (arXiv 2607.26434),
+    mujoco_playground / legged_gym DR conventions.
+    """
+
+    # contact
+    floor_friction_range: tuple = (0.4, 1.2)  # sliding mu (floor has priority)
+
+    # body (nominal masses kept — only perturbed around them)
+    mass_scale_range: tuple = (0.9, 1.1)  # all links, multiplicative
+    base_mass_delta_range: tuple = (-0.2, 0.2)  # kg, payload / wiring
+    com_shift_range: float = 0.015  # m, per-axis base COM jitter
+
+    # servo
+    voltage_range: tuple = (5.0, 7.4)  # bus sag -> stall torque / speed
+    kp_factor_range: tuple = (0.8, 1.2)  # unit-to-unit P-gain variance
+    frictionloss_scale_range: tuple = (0.6, 1.6)  # gear drag
+    # deadband + backlash lumped into a position dead zone: datasheet
+    # deadband 2 µs ≈ 0.27°, metal-gear backlash adds ~0.5°
+    deadband_range: tuple = (0.003, 0.012)  # rad (0.17°–0.69°)
+    # calibration error: 25T spline = 14.4°/tooth, trimmed by hand
+    joint_offset_range: float = 0.05  # rad (±2.9°), per joint
+
+    # transport latency (command -> servo shaft starts acting).
+    # Worst case for now: Mini Pupper 2's measured 76 ms ESP32 path,
+    # randomized ±10 ms exactly like their DelayedPDActuator (33–43
+    # physics steps @ 500 Hz).
+    action_delay_range_s: tuple = (0.066, 0.086)
+
+    # IMU
+    imu_delay_range_s: tuple = (0.0, 0.010)  # read latency
+    gravity_lag_range_s: tuple = (0.0, 0.030)  # fusion low-pass tau
+    gyro_bias_range: float = 0.02  # rad/s, per axis
+    imu_tilt_range: float = 0.035  # rad (2°), mounting roll/pitch error
+
+    # external pushes (base velocity kicks, legged_gym style)
+    push_interval_s: float = 4.0  # mean time between pushes
+    push_vel_range: float = 0.3  # m/s, max xy kick
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    physics_dt: float = 0.002  # 500 Hz
+    control_dt: float = 0.02  # 50 Hz policy / target update
+
+    servo: ServoConfig = field(default_factory=ServoConfig)
+    imu: ImuConfig = field(default_factory=ImuConfig)
+
+    randomize: bool = True
+    domain: DomainConfig = field(default_factory=DomainConfig)
+    pushes: bool = True
+
+    # nominal transport delay used when randomize=False (centre of range)
+    nominal_action_delay_s: float = 0.076
+
+    # MJX warp allocation (per env)
+    naconmax_per_env: int = 16
+    njmax: int = 96
+
+    @property
+    def n_substeps(self) -> int:
+        return int(round(self.control_dt / self.physics_dt))
+
+    def steps(self, seconds: float) -> int:
+        """Seconds -> whole physics steps."""
+        return int(round(seconds / self.physics_dt))
+
+    @property
+    def max_action_delay_steps(self) -> int:
+        hi = max(self.domain.action_delay_range_s[1], self.nominal_action_delay_s)
+        return self.steps(hi)
+
+    @property
+    def max_imu_delay_steps(self) -> int:
+        hi = max(self.domain.imu_delay_range_s[1], self.imu.delay_s)
+        return self.steps(hi)

@@ -1,0 +1,364 @@
+"""Checks for the simulator layer (scout_rl/sim).
+
+    python -m scout_rl.test_sim
+
+CPU checks always run; MJX checks need a GPU visible to JAX.
+"""
+
+from dataclasses import replace
+
+import mujoco
+import numpy as np
+import warp as wp
+
+wp.init()
+import jax
+import jax.numpy as jp
+
+from scout_rl import constants as C
+from scout_rl.sim import domain as dom_fn
+from scout_rl.sim import imu as imu_fn
+from scout_rl.sim import servo as servo_fn
+from scout_rl.sim.config import DomainConfig, SimConfig
+
+
+# ---------------------------------------------------------------- model
+def check_floor_friction_priority():
+    # floor has priority=1, so ITS friction is used even below the feet's
+    # default 1.0 (MuJoCo otherwise mixes with max -> DR was a no-op)
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    floor = m.geom("floor").id
+    for mu in (0.3, 1.2):
+        m.geom_friction[floor, 0] = mu
+        d = mujoco.MjData(m)
+        mujoco.mj_resetDataKeyframe(m, d, 0)
+        for _ in range(200):
+            mujoco.mj_step(m, d)
+        used = {round(float(d.contact[i].friction[0]), 4) for i in range(d.ncon)}
+        assert d.ncon > 0 and used == {mu}, (mu, used)
+    print("floor friction priority check ok: contacts use the floor's mu")
+
+
+def check_hip_com():
+    # hip COM must lie between the abduction axis and the upper-leg joint
+    # plane (where the two shoulder servos sit), not 7.5 cm outboard
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    for name in C.HIP_BODIES:
+        b = m.body(name).id
+        y = abs(m.body_ipos[b][1])
+        child = [c for c in range(m.nbody) if m.body_parentid[c] == b][0]
+        assert 0.0 < y < abs(m.body_pos[child][1]), (name, m.body_ipos[b])
+    assert abs(m.body_mass.sum() - 2.96) < 1e-6, m.body_mass.sum()
+    print("hip COM check ok: inboard of the upper-leg joint, mass unchanged (2.96 kg)")
+
+
+# ---------------------------------------------------------------- servo
+def check_delay_buffer():
+    buf = servo_fn.init_target_buffer(jp.zeros(2), 10)
+    for t in range(1, 21):  # push targets 1..20
+        buf = servo_fn.push_target(buf, jp.full(2, float(t)))
+    for d in (0, 3, 10):
+        got = float(servo_fn.delayed_target(buf, jp.array(d))[0])
+        assert got == 20 - d, (d, got)
+    # fresh buffer reads the initial target at any delay (no transient)
+    buf = servo_fn.init_target_buffer(jp.full(2, 0.7), 10)
+    assert float(servo_fn.delayed_target(buf, jp.array(10))[0]) == np.float32(0.7)
+    print("delay buffer check ok")
+
+
+def check_servo_law():
+    lo, hi = jp.full(1, -1.0), jp.full(1, 1.0)
+    kw = dict(kp=40.0, stall=3.0, lower=lo, upper=hi)
+    z = jp.zeros(1)
+    # inside the deadband: no torque
+    t = servo_fn.servo_torque(jp.full(1, 0.004), z, deadband=0.005, offset=z, **kw)
+    assert float(t[0]) == 0.0, t
+    # outside: kp on the excess only (continuous dead zone)
+    t = servo_fn.servo_torque(jp.full(1, 0.015), z, deadband=0.005, offset=z, **kw)
+    assert np.isclose(float(t[0]), 40.0 * 0.010), t
+    # saturation at stall
+    t = servo_fn.servo_torque(jp.full(1, 0.5), z, deadband=0.0, offset=z, **kw)
+    assert float(t[0]) == 3.0, t
+    # offset moves the equilibrium: target 0 holds at +offset
+    t = servo_fn.servo_torque(z, jp.full(1, 0.02), deadband=0.0, offset=jp.full(1, 0.02), **kw)
+    assert abs(float(t[0])) < 1e-6, t
+    # goal is clipped at the joint stop
+    t = servo_fn.servo_torque(jp.full(1, 5.0), jp.full(1, 1.0), deadband=0.0, offset=z, **kw)
+    assert float(t[0]) == 0.0, t
+    print("servo law check ok: deadband, saturation, offset, joint-stop clip")
+
+
+def check_servo_speed_cpu():
+    # suspended leg, unloaded 60° step on an upper-leg joint at each
+    # datasheet voltage: peak speed must sit just under no-load, and
+    # 60° should take a little longer than the datasheet's best case
+    from scout_rl.sim.core import Sim  # noqa: F401  (model prep below mirrors Sim)
+
+    cfg = SimConfig(randomize=False, pushes=False)
+    rows = []
+    for v, t_sheet in ((5.0, 0.13), (6.0, 0.12), (7.4, 0.11)):
+        servo = replace(cfg.servo, voltage=v)
+        m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+        m.opt.timestep = cfg.physics_dt
+        m.opt.gravity[:] = 0.0
+        m.actuator_biastype[:] = mujoco.mjtBias.mjBIAS_NONE
+        m.actuator_biasprm[:] = 0.0
+        m.actuator_gainprm[:, 0] = 1.0
+        m.actuator_ctrlrange[:] = [-4.0, 4.0]
+        m.actuator_forcerange[:] = [-4.0, 4.0]
+        m.dof_damping[6:] = servo.emf_damping
+        d = mujoco.MjData(m)
+        mujoco.mj_resetDataKeyframe(m, d, 0)
+        lo, hi = m.jnt_range[1:, 0], m.jnt_range[1:, 1]
+        target = d.qpos[7:].copy()
+        j = 1  # fl_upper
+        q0 = target[j]
+        target[j] += np.radians(60)
+        t, vmax = 0.0, 0.0
+        while d.qpos[7 + j] < q0 + np.radians(59) and t < 1.0:
+            d.qpos[:7] = [0, 0, 1.0, 1, 0, 0, 0]
+            d.qvel[:6] = 0.0
+            d.ctrl[:] = np.asarray(servo_fn.servo_torque(
+                target, d.qpos[7:], servo.kp, servo.stall_torque,
+                0.0, np.zeros(12), lo, hi,
+            ))
+            mujoco.mj_step(m, d)
+            t += cfg.physics_dt
+            vmax = max(vmax, d.qvel[6 + j])
+        rows.append((v, t, t_sheet, vmax, servo.no_load_speed))
+        assert vmax <= 1.02 * servo.no_load_speed, (v, vmax)
+        assert t_sheet <= t <= 1.5 * t_sheet, (v, t, t_sheet)
+    for v, t, ts, vm, vn in rows:
+        print(f"  {v:.1f} V: 60° in {t*1000:.0f} ms (datasheet {ts*1000:.0f}), "
+              f"peak {vm:.2f} rad/s (no-load {vn:.2f})")
+    print("servo speed check ok")
+
+
+# ---------------------------------------------------------------- imu
+def check_imu_model():
+    g_true, w_true = jp.array([0.0, 0.0, -1.0]), jp.array([0.1, -0.2, 0.3])
+    buf = imu_fn.init_buffer(w_true, g_true, 5)
+    # alpha=1 passes gravity straight through
+    buf, gf = imu_fn.update(buf, g_true, w_true, jp.array([0.0, 1.0, 0.0]), 1.0)
+    assert jp.allclose(gf, jp.array([0.0, 1.0, 0.0]))
+    # lag: alpha<1 moves only part way
+    _, gf2 = imu_fn.update(buf, g_true, w_true, jp.array([0.0, 1.0, 0.0]), 0.25)
+    assert jp.allclose(gf2, jp.array([0.0, 0.25, -0.75]))
+    # delay: newest sample at 0, old one at 1
+    gyro0, grav0 = imu_fn.read(buf, jp.array(0), jp.eye(3), jp.zeros(3),
+                               jax.random.PRNGKey(0), 0.0, 0.0)
+    gyro1, grav1 = imu_fn.read(buf, jp.array(1), jp.eye(3), jp.zeros(3),
+                               jax.random.PRNGKey(0), 0.0, 0.0)
+    assert jp.allclose(grav0, jp.array([0.0, 1.0, 0.0])) and jp.allclose(grav1, g_true)
+    # bias + tilt: a 0.1 rad roll mount error shows up in level gravity
+    tilt = imu_fn.tilt_matrix(0.1, 0.0)
+    g, gr = imu_fn.read(imu_fn.init_buffer(w_true, g_true, 0), jp.array(0), tilt,
+                        jp.full(3, 0.01), jax.random.PRNGKey(0), 0.0, 0.0)
+    assert jp.allclose(g, tilt @ w_true + 0.01, atol=1e-6)
+    assert np.isclose(float(jp.arctan2(-gr[1], -gr[2])), -0.1, atol=1e-5), gr
+    assert np.isclose(float(jp.linalg.norm(gr)), 1.0)
+    print("IMU model check ok: lag, delay, tilt, bias, unit gravity")
+
+
+# ---------------------------------------------------------------- domain
+def check_domain_sampling():
+    cfg = SimConfig()
+    dr = cfg.domain
+    nominal = dom_fn.nominal_domain(cfg)
+    draws = jax.vmap(lambda k: dom_fn.sample_domain(k, cfg))(
+        jax.random.split(jax.random.PRNGKey(0), 4096)
+    )
+    # identical pytree structure + dtypes (required by select / vmap)
+    assert jax.tree_util.tree_structure(nominal) == jax.tree_util.tree_structure(
+        dom_fn.sample_domain(jax.random.PRNGKey(1), cfg)
+    )
+    for k in nominal:
+        assert draws[k].dtype == nominal[k].dtype, k
+
+    def within(k, lo, hi):
+        x = np.asarray(draws[k])
+        assert x.min() >= lo - 1e-6 and x.max() <= hi + 1e-6, (k, x.min(), x.max())
+
+    within("floor_friction", *dr.floor_friction_range)
+    within("voltage", *dr.voltage_range)
+    within("deadband", *dr.deadband_range)
+    within("joint_offset", -dr.joint_offset_range, dr.joint_offset_range)
+    lo, hi = cfg.steps(dr.action_delay_range_s[0]), cfg.steps(dr.action_delay_range_s[1])
+    delays = np.asarray(draws["action_delay"])
+    assert delays.min() == lo and delays.max() == hi, (delays.min(), delays.max())
+    assert (lo, hi) == (33, 43), (lo, hi)  # Mini Pupper 2: 76 ms ± 10 ms
+    # randomize=False -> nominal, exactly
+    off = dom_fn.sample_domain(jax.random.PRNGKey(3), replace(cfg, randomize=False))
+    assert all(jp.array_equal(off[k], nominal[k]) for k in nominal)
+    print(f"domain sampling check ok: action delay {lo}-{hi} steps "
+          f"({lo*cfg.physics_dt*1000:.0f}-{hi*cfg.physics_dt*1000:.0f} ms)")
+
+
+# ---------------------------------------------------------------- mjx
+def gpu_available() -> bool:
+    try:
+        return len(jax.devices("gpu")) > 0
+    except RuntimeError:
+        return False
+
+
+def check_mjx_delay_response():
+    # control_dt == physics_dt -> one Sim.step per physics step, so the
+    # torque response to a target step can be timed to the step
+    from scout_rl.sim.core import Sim
+
+    # Paired twins: env 0 keeps the stand target, env 1 gets a step.
+    # Warp's parallel contact solve makes worlds differ at float32
+    # round-off (~1e-6 N·m) once in contact; the step itself is N·m-scale,
+    # so a 0.5 N·m gap marks the instant the command leaves the delay line.
+    cfg = SimConfig(control_dt=0.002, randomize=False, pushes=False)
+    sim = Sim(cfg, n_envs=2)
+    delay = cfg.steps(cfg.nominal_action_delay_s)
+    step = jax.jit(jax.vmap(sim.step))
+    st = jax.vmap(sim.reset)(jax.random.split(jax.random.PRNGKey(0), 2))
+    rngs = jax.random.split(jax.random.PRNGKey(1), 2)
+    stand = jp.broadcast_to(sim.stand_pose, (2, 12))
+    for _ in range(500):  # 1 s: drop onto the floor and settle
+        st = step(st, stand, rngs)
+    stepped = stand.at[1, 1].add(0.3)
+    first = None
+    for k in range(delay + 5):
+        st = step(st, stepped, rngs)
+        diff = float(jp.abs(st.torque[1] - st.torque[0]).max())
+        if first is None and diff > 0.5:
+            first = k
+    assert first == delay, (first, delay)
+    print(f"MJX delay check ok: torque responds {first} physics steps "
+          f"({first*cfg.physics_dt*1000:.0f} ms) after the command")
+
+
+def check_mjx_cpu_parity():
+    # nominal robot holding stand: MJX/warp vs CPU MuJoCo with the same
+    # servo law and delay must agree (sim-to-sim sanity)
+    from scout_rl.sim.core import Sim
+
+    cfg = SimConfig(randomize=False, pushes=False)
+    sim = Sim(cfg, n_envs=1)
+    step = jax.jit(sim.step)
+    st = sim.reset(jax.random.PRNGKey(0))
+    # squat 0.2 rad on knees after 0.5 s to excite dynamics
+    squat = sim.stand_pose.at[C.LOWER_JOINTS].add(-0.2).at[C.UPPER_JOINTS].add(0.1)
+    n_ctrl = int(2.0 / cfg.control_dt)
+    for i in range(n_ctrl):
+        st = step(st, sim.stand_pose if i < n_ctrl // 4 else squat, jax.random.PRNGKey(i))
+    q_mjx = np.asarray(st.data.qpos)
+
+    m = sim.mj_model
+    d = mujoco.MjData(m)
+    d.qpos[:] = np.asarray(sim.reset(jax.random.PRNGKey(0)).data.qpos)
+    nom = dom_fn.nominal_domain(cfg)
+    kp, stall, _ = dom_fn.servo_params(nom, cfg)
+    delay = int(nom["action_delay"])
+    buf = np.tile(np.asarray(sim.stand_pose), (delay + 1, 1))
+    lo, hi = m.jnt_range[1:, 0], m.jnt_range[1:, 1]
+    for i in range(n_ctrl):
+        tgt = np.asarray(sim.stand_pose if i < n_ctrl // 4 else squat)
+        for _ in range(cfg.n_substeps):
+            buf = np.concatenate([tgt[None], buf[:-1]])
+            d.ctrl[:] = np.asarray(servo_fn.servo_torque(
+                buf[delay], d.qpos[7:], kp, stall, nom["deadband"],
+                np.zeros(12), lo, hi))
+            mujoco.mj_step(m, d)
+    dz = abs(q_mjx[2] - d.qpos[2])
+    dq = np.abs(q_mjx[7:] - d.qpos[7:]).max()
+    assert dz < 2e-3 and dq < 2e-2, (dz, dq)
+    print(f"MJX/CPU parity check ok: |dz| {dz*1000:.2f} mm, max |dq| {np.degrees(dq):.2f}°")
+
+
+def check_mjx_friction_effect():
+    # behavioral check that per-env floor friction reaches MJX contacts:
+    # a steady 0.25·m·g forward push slides the robot on mu=0.2 but not
+    # on mu=1.1. Without floor priority both would hold (feet mu 1.0 wins).
+    from scout_rl.sim.core import Sim
+
+    cfg = SimConfig(pushes=False)
+    sim = Sim(cfg, n_envs=2)
+    reset = jax.vmap(sim.reset)
+    step = jax.jit(jax.vmap(sim.step))
+    st = reset(jax.random.split(jax.random.PRNGKey(0), 2))
+    nom = dom_fn.nominal_domain(cfg)
+    dom = jax.tree_util.tree_map(lambda x: jp.stack([x, x]), nom)
+    dom["floor_friction"] = jp.array([0.2, 1.1])
+    st = st._replace(domain=dom)
+    stand = jp.broadcast_to(sim.stand_pose, (2, 12))
+    rngs = jax.random.split(jax.random.PRNGKey(1), 2)
+    for _ in range(50):  # settle 1 s
+        st = step(st, stand, rngs)
+    x0 = np.asarray(st.data.qpos[:, 0])
+    f = 0.25 * float(sim.mj_model.body_mass.sum()) * 9.81
+    xfrc = jp.zeros_like(st.data.xfrc_applied).at[:, 1, 0].set(f)
+    st = st._replace(data=st.data.replace(xfrc_applied=xfrc))
+    for _ in range(50):  # push 1 s
+        st = step(st, stand, rngs)
+    dx = np.asarray(st.data.qpos[:, 0]) - x0
+    assert dx[0] > 0.05 and abs(dx[1]) < 0.02, dx
+    print(f"MJX friction check ok: 0.25·m·g push slides {dx[0]*100:.1f} cm "
+          f"on mu=0.2, {dx[1]*100:.2f} cm on mu=1.1")
+
+
+def check_mjx_batch_stand():
+    # full DR + pushes + 66-86 ms delay: a batch holding the stand pose
+    # for 5 s must stay finite and (almost entirely) upright
+    from scout_rl.sim.core import Sim
+
+    n = 512
+    cfg = SimConfig()
+    sim = Sim(cfg, n_envs=n)
+    reset = jax.jit(jax.vmap(sim.reset))
+    step = jax.jit(jax.vmap(sim.step))
+    measure = jax.jit(jax.vmap(sim.measure_imu))
+    priv = jax.jit(jax.vmap(sim.privileged))
+
+    st = reset(jax.random.split(jax.random.PRNGKey(0), n))
+    targets = jp.broadcast_to(sim.stand_pose, (n, 12))
+    rng = jax.random.PRNGKey(1)
+    max_tau = np.zeros(n)
+    for _ in range(int(5.0 / cfg.control_dt)):
+        rng, k = jax.random.split(rng)
+        st = step(st, targets, jax.random.split(k, n))
+        max_tau = np.maximum(max_tau, np.abs(np.asarray(st.torque)).max(axis=1))
+
+    p = priv(st)
+    gyro, grav = measure(st, jax.random.split(rng, n))
+    finite = bool(jp.all(jp.isfinite(st.data.qpos)) & jp.all(jp.isfinite(grav)))
+    upright = np.asarray(p["gravity"][:, 2] < -np.cos(0.5))
+    h = np.asarray(p["base_height"])
+    stall = np.asarray(jax.vmap(lambda d: dom_fn.servo_params(d, cfg)[1])(st.domain))
+    assert finite, "NaN in batch"
+    assert (max_tau <= stall + 1e-4).all(), "torque exceeded per-env stall"
+    assert upright.mean() >= 0.95, upright.mean()
+    imu_err = np.degrees(np.arccos(np.clip(
+        -np.asarray(grav[:, 2]), -1, 1))) - np.degrees(np.arccos(np.clip(
+        -np.asarray(p["gravity"][:, 2]), -1, 1)))
+    print(f"MJX batch stand check ok ({n} envs, full DR, pushes, 5 s): "
+          f"upright {upright.mean():.3f}, height {h.mean():.3f}±{h.std():.3f} m "
+          f"[{h.min():.3f}, {h.max():.3f}], peak torque {max_tau.max():.2f} N·m, "
+          f"IMU tilt error |mean| {np.abs(imu_err).mean():.2f}°")
+
+
+def main():
+    check_floor_friction_priority()
+    check_hip_com()
+    check_delay_buffer()
+    check_servo_law()
+    check_servo_speed_cpu()
+    check_imu_model()
+    check_domain_sampling()
+
+    if not gpu_available():
+        print("\nno GPU visible to JAX — skipping MJX checks")
+        return
+    check_mjx_delay_response()
+    check_mjx_cpu_parity()
+    check_mjx_friction_effect()
+    check_mjx_batch_stand()
+    print("\nall sim checks passed")
+
+
+if __name__ == "__main__":
+    main()

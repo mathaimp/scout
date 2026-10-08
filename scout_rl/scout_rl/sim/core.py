@@ -1,0 +1,256 @@
+"""Scout simulator layer: MJX/Warp physics + servo, IMU and DR models.
+
+Policy-agnostic. One `step` = one control period: the joint targets the
+robot's computer would send are pushed through the transport delay into
+the servo torque law every physics step. The env layer above decides
+what produces those targets (gait generator, IK, policy) and what the
+actor/critic observe (`measure_imu` vs `privileged`).
+
+All per-env functions are written single-env; vmap them for batches.
+"""
+
+from typing import NamedTuple
+
+import jax
+import jax.numpy as jp
+import mujoco
+import numpy as np
+from mujoco import mjx
+import mujoco.mjx.warp as mjxw
+
+from scout_rl import constants as C
+from scout_rl.sim import domain as dom_fn
+from scout_rl.sim import imu as imu_fn
+from scout_rl.sim import servo as servo_fn
+from scout_rl.sim.config import SimConfig
+
+# warp + numpy >= 1.24 compatibility
+np.bool = np.bool_
+
+
+class SimState(NamedTuple):
+    data: mjx.Data
+    target_buf: jax.Array  # (action_delay_max + 1, 12) commanded targets
+    imu_buf: jax.Array  # (imu_delay_max + 1, 6) [gyro, lpf gravity]
+    grav_filt: jax.Array  # (3,) fusion low-pass state
+    domain: dict  # per-episode randomization draw
+    torque: jax.Array  # (12,) servo torque on the last physics step
+    step: jax.Array  # control steps since reset
+
+
+class Sim:
+    def __init__(self, cfg: SimConfig, n_envs: int = 1):
+        self.cfg = cfg
+        m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+        m.opt.timestep = cfg.physics_dt
+
+        # actuators become pure torque motors: the servo law (sim/servo.py)
+        # computes the torque each physics step from the delayed target.
+        # The clamp here is only a safety net above the max stall torque;
+        # per-env stall limits are applied in the law itself.
+        tau_max = cfg.servo.max_stall_torque
+        m.actuator_gaintype[:] = mujoco.mjtGain.mjGAIN_FIXED
+        m.actuator_gainprm[:] = 0.0
+        m.actuator_gainprm[:, 0] = 1.0
+        m.actuator_biastype[:] = mujoco.mjtBias.mjBIAS_NONE
+        m.actuator_biasprm[:] = 0.0
+        m.actuator_ctrllimited[:] = 1
+        m.actuator_ctrlrange[:] = [-tau_max, tau_max]
+        m.actuator_forcelimited[:] = 1
+        m.actuator_forcerange[:] = [-tau_max, tau_max]
+        # nominal back-EMF (overridden per env when randomizing)
+        m.dof_damping[C.QVEL_JOINT_START:] = cfg.servo.emf_damping
+        self.mj_model = m
+
+        self.mjx_model = mjx.put_model(
+            m, impl="warp", graph_mode=mjxw.types.GraphMode.WARP_STAGED
+        )
+        # allocate once; mjx.make_data inside traced code leaks tracers
+        # through the warp allocation cache
+        self._data_template = mjx.make_data(
+            m, impl="warp", naconmax=cfg.naconmax_per_env * n_envs, njmax=cfg.njmax
+        )
+
+        # ids / addresses
+        self.floor_geom_id = m.geom("floor").id
+        self.imu_site_id = m.site("imu").id
+        self.foot_site_ids = jp.array([m.site(n).id for n in C.FOOT_SITES])
+
+        def adr(name, dim=3):
+            a = m.sensor_adr[m.sensor(name).id]
+            return jp.arange(a, a + dim)
+
+        self.gyro_idx = adr(C.GYRO_SENSOR)
+        self.linvel_idx = adr(C.LINVEL_SENSOR)
+        self.foot_force_idx = jp.stack([adr(n) for n in C.FOOT_FORCE_SENSORS])
+        self.foot_linvel_idx = jp.stack([adr(n) for n in C.FOOT_LINVEL_SENSORS])
+
+        self.joint_lower = jp.array(m.jnt_range[1:, 0])
+        self.joint_upper = jp.array(m.jnt_range[1:, 1])
+        self.stand_pose = jp.array(m.key_qpos[0, C.QPOS_JOINT_START:])
+        self.stand_height = float(m.key_qpos[0, 2])
+
+        self._max_act_delay = cfg.max_action_delay_steps
+        self._max_imu_delay = cfg.max_imu_delay_steps
+        self._push_prob = (
+            cfg.control_dt / cfg.domain.push_interval_s if cfg.pushes else 0.0
+        )
+
+    # ------------------------------------------------------------------
+    def reset(
+        self,
+        rng: jax.Array,
+        joint_pos: jax.Array | None = None,
+        base_height: float | None = None,
+    ) -> SimState:
+        """Fresh episode at `joint_pos` (default: stand keyframe).
+
+        The joints start where the servos would actually hold them
+        (command + calibration offset), and every history buffer starts
+        full of the initial values — no startup transients.
+        """
+        domain = dom_fn.sample_domain(rng, self.cfg)
+        target = self.stand_pose if joint_pos is None else joint_pos
+        target = jp.clip(target, self.joint_lower, self.joint_upper)
+        q0 = jp.clip(target + domain["joint_offset"], self.joint_lower, self.joint_upper)
+
+        qpos = jp.array(self.mj_model.key_qpos[0])
+        qpos = qpos.at[2].set(self.stand_height if base_height is None else base_height)
+        qpos = qpos.at[C.QPOS_JOINT_START:].set(q0)
+        data = self._data_template.replace(
+            qpos=qpos, qvel=jp.zeros(self.mj_model.nv), ctrl=jp.zeros(self.mj_model.nu)
+        )
+        data = mjx.forward(self.mjx_model, data)
+
+        gyro = imu_fn.true_gyro(data, self.gyro_idx)
+        gravity = imu_fn.true_gravity(data, self.imu_site_id)
+        return SimState(
+            data=data,
+            target_buf=servo_fn.init_target_buffer(target, self._max_act_delay),
+            imu_buf=imu_fn.init_buffer(gyro, gravity, self._max_imu_delay),
+            grav_filt=gravity,
+            domain=domain,
+            torque=jp.zeros(C.NUM_JOINTS),
+            step=jp.zeros((), jp.int32),
+        )
+
+    # ------------------------------------------------------------------
+    def model_for(self, domain: dict) -> mjx.Model:
+        if not self.cfg.randomize:
+            return self.mjx_model
+        return dom_fn.apply_domain(
+            self.mjx_model, domain, self.cfg, floor_geom_id=self.floor_geom_id
+        )
+
+    def _push(self, data: mjx.Data, rng: jax.Array) -> mjx.Data:
+        """Random xy base-velocity kick (Bernoulli per control step)."""
+        rng_p, rng_v = jax.random.split(rng)
+        do = jax.random.bernoulli(rng_p, self._push_prob)
+        v = self.cfg.domain.push_vel_range
+        kick = jax.random.uniform(rng_v, (2,), minval=-v, maxval=v)
+        return data.replace(qvel=data.qvel.at[:2].add(jp.where(do, kick, 0.0)))
+
+    def step(self, state: SimState, target: jax.Array, rng: jax.Array) -> SimState:
+        """Advance one control period with joint `target` commanded."""
+        cfg, domain = self.cfg, state.domain
+        model = self.model_for(domain)
+        kp, stall, _ = dom_fn.servo_params(domain, cfg)
+        target = jp.clip(target, self.joint_lower, self.joint_upper)
+
+        data = state.data
+        if cfg.pushes:
+            data = self._push(data, rng)
+
+        def substep(carry, _):
+            data, buf, imu_buf, grav_filt = carry
+            buf = servo_fn.push_target(buf, target)
+            seen = servo_fn.delayed_target(buf, domain["action_delay"])
+            tau = servo_fn.servo_torque(
+                seen,
+                data.qpos[C.QPOS_JOINT_START:],
+                kp,
+                stall,
+                domain["deadband"],
+                domain["joint_offset"],
+                self.joint_lower,
+                self.joint_upper,
+            )
+            data = mjx.step(model, data.replace(ctrl=tau))
+            imu_buf, grav_filt = imu_fn.update(
+                imu_buf,
+                grav_filt,
+                imu_fn.true_gyro(data, self.gyro_idx),
+                imu_fn.true_gravity(data, self.imu_site_id),
+                domain["gravity_alpha"],
+            )
+            return (data, buf, imu_buf, grav_filt), tau
+
+        (data, buf, imu_buf, grav_filt), taus = jax.lax.scan(
+            substep,
+            (data, state.target_buf, state.imu_buf, state.grav_filt),
+            None,
+            length=cfg.n_substeps,
+        )
+        return state._replace(
+            data=data,
+            target_buf=buf,
+            imu_buf=imu_buf,
+            grav_filt=grav_filt,
+            torque=taus[-1],
+            step=state.step + 1,
+        )
+
+    # ------------------------------------------------------------------
+    def measure_imu(self, state: SimState, rng: jax.Array):
+        """(gyro, gravity) exactly as the robot's BNO055 would report them."""
+        d = state.domain
+        return imu_fn.read(
+            state.imu_buf,
+            d["imu_delay"],
+            imu_fn.tilt_matrix(d["imu_tilt"][0], d["imu_tilt"][1]),
+            d["gyro_bias"],
+            rng,
+            self.cfg.imu.gyro_noise,
+            self.cfg.imu.gravity_noise,
+        )
+
+    def privileged(self, state: SimState) -> dict:
+        """True state for the critic / estimator targets (never the actor)."""
+        data = state.data
+        rot = data.site_xmat[self.imu_site_id].reshape(3, 3)
+        foot_force = data.sensordata[self.foot_force_idx]  # (4, 3)
+        return {
+            "base_linvel": rot.T @ data.sensordata[self.linvel_idx],
+            "base_angvel": imu_fn.true_gyro(data, self.gyro_idx),
+            "gravity": imu_fn.true_gravity(data, self.imu_site_id),
+            "base_height": data.qpos[2],
+            "joint_pos": data.qpos[C.QPOS_JOINT_START:],
+            "joint_vel": data.qvel[C.QVEL_JOINT_START:],
+            "torque": state.torque,
+            "foot_contact": (foot_force[:, 2] < -1.0).astype(jp.float32),
+            "foot_height": data.site_xpos[self.foot_site_ids][:, 2],
+            "foot_vel": data.sensordata[self.foot_linvel_idx],
+            "domain": state.domain,
+        }
+
+    @staticmethod
+    def select(cond: jax.Array, on_true: SimState, on_false: SimState) -> SimState:
+        """Per-env SimState select for auto-reset.
+
+        Only qpos/qvel/ctrl of the warp Data are swapped: mjx.step
+        recomputes every derived field, and tree-selecting the whole
+        warp Data pytree leaks tracers through its buffer registry.
+        """
+
+        def sel(a, b):
+            return jax.lax.select(cond, a, b)
+
+        data = on_false.data.replace(
+            qpos=sel(on_true.data.qpos, on_false.data.qpos),
+            qvel=sel(on_true.data.qvel, on_false.data.qvel),
+            ctrl=sel(on_true.data.ctrl, on_false.data.ctrl),
+        )
+        rest = jax.tree_util.tree_map(
+            sel, on_true._replace(data=None), on_false._replace(data=None)
+        )
+        return rest._replace(data=data)

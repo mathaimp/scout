@@ -233,6 +233,33 @@ class ScoutEnv:
             info=info,
         )
 
+    def _advance_physics(self, state: State, motor_targets: jax.Array):
+        """One control period of physics -> (data, extra info entries).
+
+        Hook so subclasses can swap the physics backend (e.g. the
+        scout_rl.sim layer) under the unchanged gait/reward pipeline.
+        """
+        # per-env domain model: only the randomized leaves are batched
+        # under vmap; the rest of the model tree stays shared static
+        # (playground pattern). Disabled -> nominal model.
+        if self._cfg.randomize:
+            m = rand_fn.apply_domain(
+                self._mjx_model,
+                state.info["domain"],
+                self._cfg.servo,
+                floor_geom_id=self._floor_geom_id,
+            )
+        else:
+            m = self._mjx_model
+
+        # step physics n times
+        def substep(data, _):
+            data = data.replace(ctrl=motor_targets)
+            return mjx.step(m, data), None
+
+        data, _ = jax.lax.scan(substep, state.data, None, length=self._cfg.n_substeps)
+        return data, {}
+
     def step(self, state: State, action: jax.Array) -> State:
         # curriculum scale (kept from the v5 machinery; only the tracking
         # kernel schedule is active now)
@@ -362,25 +389,7 @@ class ScoutEnv:
         motor_targets = self._cfg.stand_pose + (q_gait - self._ik_stand)
         motor_targets = jp.clip(motor_targets, self._joint_lowers, self._joint_uppers)
 
-        # per-env domain model: only the randomized leaves are batched
-        # under vmap; the rest of the model tree stays shared static
-        # (playground pattern). Disabled -> nominal model.
-        if self._cfg.randomize:
-            m = rand_fn.apply_domain(
-                self._mjx_model,
-                state.info["domain"],
-                self._cfg.servo,
-                floor_geom_id=self._floor_geom_id,
-            )
-        else:
-            m = self._mjx_model
-
-        # step physics n times
-        def substep(data, _):
-            data = data.replace(ctrl=motor_targets)
-            return mjx.step(m, data), None
-
-        data, _ = jax.lax.scan(substep, state.data, None, length=self._cfg.n_substeps)
+        data, extra_info = self._advance_physics(state, motor_targets)
 
         # get current state
         gravity_vec = obs_fn.get_gravity_vector(data, self._imu_site_id)
@@ -554,6 +563,7 @@ class ScoutEnv:
             "contact_frac": jp.mean(foot_contacts),
             "phase": phase,
         }
+        info.update(extra_info)
 
         # brax-style auto-reset: on done/truncation swap in a fresh episode,
         # but return the terminal reward/done of the finished one; terminal

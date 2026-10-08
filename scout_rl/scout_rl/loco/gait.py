@@ -1,0 +1,54 @@
+"""Foot-space trot generator (pure jax; the same code runs on the robot).
+
+Per leg, phase phi_i = frac(phi + offset_i). Stance (phi_i < duty) sweeps
+the foot backward in a straight line at exactly the body velocity of
+that foot point (v + w x r_i), so stance feet never skid by
+construction. Swing returns it with:
+  xy: quintic Hermite whose end velocities equal the stance velocity
+      (C1 at lift-off and touch-down — no velocity jumps),
+  z:  h * 64 s^3 (1-s)^3 (zero velocity and acceleration at both ends).
+"""
+
+import jax
+import jax.numpy as jp
+
+
+def stride_vectors(cmd: jax.Array, r_xy: jax.Array, t_stance: jax.Array) -> jax.Array:
+    """(4, 2) forward stride per foot: body-point velocity x stance time.
+
+    cmd = [vx, vy, wz]; r_xy = (4, 2) nominal foot positions.
+    """
+    vx, vy, wz = cmd[0], cmd[1], cmd[2]
+    vel = jp.stack([vx - wz * r_xy[:, 1], vy + wz * r_xy[:, 0]], axis=-1)
+    return vel * t_stance
+
+
+def _hermite5(s, p0, v0, p1, v1):
+    s3, s4, s5 = s**3, s**4, s**5
+    h00 = 1 - 10 * s3 + 15 * s4 - 6 * s5
+    h10 = s - 6 * s3 + 8 * s4 - 3 * s5
+    h01 = 10 * s3 - 15 * s4 + 6 * s5
+    h11 = -4 * s3 + 7 * s4 - 3 * s5
+    return h00 * p0 + h10 * v0 + h01 * p1 + h11 * v1
+
+
+def foot_offsets(phase_i: jax.Array, d: jax.Array, h: jax.Array, duty: float) -> jax.Array:
+    """(4,) leg phases, (4, 2) strides, swing apex h -> (4, 3) offsets."""
+    in_stance = phase_i < duty
+    p = phase_i / duty  # stance progress
+    s = (phase_i - duty) / (1.0 - duty)  # swing progress
+    s = jp.clip(s, 0.0, 1.0)
+
+    stance_xy = d * (0.5 - p)[:, None]
+    # stance velocity in units of swing progress: -d * T_sw / T_st
+    v = -d * ((1.0 - duty) / duty)
+    swing_xy = _hermite5(s[:, None], -0.5 * d, v, 0.5 * d, v)
+    swing_z = h * 64.0 * (s * (1.0 - s)) ** 3
+
+    xy = jp.where(in_stance[:, None], stance_xy, swing_xy)
+    z = jp.where(in_stance, 0.0, swing_z)
+    return jp.concatenate([xy, z[:, None]], axis=-1)
+
+
+def leg_phases(phi: jax.Array, offsets: jax.Array) -> jax.Array:
+    return jp.mod(phi + offsets, 1.0)

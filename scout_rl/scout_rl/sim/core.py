@@ -35,6 +35,7 @@ class SimState(NamedTuple):
     grav_filt: jax.Array  # (3,) fusion low-pass state
     domain: dict  # per-episode randomization draw
     torque: jax.Array  # (12,) servo torque on the last physics step
+    qacc_sq: jax.Array  # (12,) joint accel², mean over the last control period
     step: jax.Array  # control steps since reset
 
 
@@ -131,6 +132,7 @@ class Sim:
             grav_filt=gravity,
             domain=domain,
             torque=jp.zeros(C.NUM_JOINTS),
+            qacc_sq=jp.zeros(C.NUM_JOINTS),
             step=jp.zeros((), jp.int32),
         )
 
@@ -151,17 +153,24 @@ class Sim:
         return data.replace(qvel=data.qvel.at[:2].add(jp.where(do, kick, 0.0)))
 
     def step(self, state: SimState, target: jax.Array, rng: jax.Array) -> SimState:
-        """Advance one control period with joint `target` commanded."""
+        """Advance one control period.
+
+        target: (12,) held for the whole period (zero-order hold), or
+        (n_substeps, 12) — one command per physics step, for controllers
+        that stream a continuous trajectory to the servos.
+        """
         cfg, domain = self.cfg, state.domain
         model = self.model_for(domain)
         kp, stall, _ = dom_fn.servo_params(domain, cfg)
         target = jp.clip(target, self.joint_lower, self.joint_upper)
+        if target.ndim == 1:
+            target = jp.broadcast_to(target, (cfg.n_substeps, C.NUM_JOINTS))
 
         data = state.data
         if cfg.pushes:
             data = self._push(data, rng)
 
-        def substep(carry, _):
+        def substep(carry, target):
             data, buf, imu_buf, grav_filt = carry
             buf = servo_fn.push_target(buf, target)
             seen = servo_fn.delayed_target(buf, domain["action_delay"])
@@ -183,13 +192,14 @@ class Sim:
                 imu_fn.true_gravity(data, self.imu_site_id),
                 domain["gravity_alpha"],
             )
-            return (data, buf, imu_buf, grav_filt), tau
+            return (data, buf, imu_buf, grav_filt), (
+                tau, jp.square(data.qacc[C.QVEL_JOINT_START:])
+            )
 
-        (data, buf, imu_buf, grav_filt), taus = jax.lax.scan(
+        (data, buf, imu_buf, grav_filt), (taus, qacc_sq) = jax.lax.scan(
             substep,
             (data, state.target_buf, state.imu_buf, state.grav_filt),
-            None,
-            length=cfg.n_substeps,
+            target,
         )
         return state._replace(
             data=data,
@@ -197,6 +207,7 @@ class Sim:
             imu_buf=imu_buf,
             grav_filt=grav_filt,
             torque=taus[-1],
+            qacc_sq=jp.mean(qacc_sq, axis=0),
             step=state.step + 1,
         )
 

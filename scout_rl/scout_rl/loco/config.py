@@ -1,0 +1,122 @@
+"""Phase-2 locomotion config: gait generator, commands, rewards, PPO."""
+
+from dataclasses import dataclass, field
+
+from scout_rl.sim.config import SimConfig
+
+
+@dataclass(frozen=True)
+class GaitConfig:
+    """Trot trajectory generator (foot space, base frame).
+
+    Stance feet move at exactly the commanded body velocity (rigid-body
+    v + w x r per foot); swing is a C1 quintic in xy and a C2 bump in z.
+    """
+
+    # walking trot: duty 0.6 overlaps diagonal pairs (brief 4-foot
+    # support). Sweep (nominal robot, 76 ms delay, zero residuals) at
+    # 0.5 m/s: duty 0.5 / 2.5 Hz / 4 cm -> roll-pitch rate 1.8 rad/s,
+    # 21% airborne, slip 0.28 m/s; duty 0.6 / 1.8-2.15 Hz / 3-4 cm ->
+    # 0.4-0.8 rad/s, ~1% airborne, slip ~0.1 m/s, tracking 1.1.
+    # cadence rises with speed so stride length stays within reach of
+    # weak servos on low friction: f = f0 + f_gain * speed (+ policy df)
+    f0: float = 1.8  # Hz at zero speed
+    f_gain: float = 1.0  # Hz per m/s of foot speed (2.4 Hz at 0.6 m/s)
+    df_max: float = 0.5  # Hz, policy frequency authority
+    duty: float = 0.6  # stance fraction (walking trot)
+    offsets: tuple = (0.0, 0.5, 0.5, 0.0)  # FL FR BL BR phase offsets
+    h0: float = 0.035  # m, nominal swing apex
+    dh_frac: float = 0.5  # policy step-height authority (h in [0.5, 1.5] h0)
+    res_scale: tuple = (0.03, 0.03, 0.02)  # m, per-foot xyz residual authority
+    action_tau: float = 0.03  # s, first-order filter on policy outputs
+    # gait activation: feet only lift when a command asks for motion;
+    # ramps smoothly so starting/stopping never steps the targets
+    act_on: float = 0.05  # command magnitude where activation is full
+    act_rate: float = 4.0  # 1/s, activation ramp rate
+
+
+@dataclass(frozen=True)
+class CommandConfig:
+    vx_range: tuple = (-0.4, 0.6)  # m/s
+    vy_range: tuple = (-0.3, 0.3)  # m/s
+    wz_range: tuple = (-0.8, 0.8)  # rad/s
+    resample_s: tuple = (4.0, 10.0)  # random interval between resamples
+    p_zero: float = 0.1  # stand still
+    p_straight: float = 0.2  # pure forward/backward (vy = wz = 0)
+    p_heading: float = 0.3  # wz from a heading target (P loop on yaw)
+    heading_kp: float = 1.0
+    # rate limits on the command the gait/policy see (joystick shaping,
+    # identical on the robot)
+    ramp_v: float = 1.0  # m/s^2
+    ramp_wz: float = 2.0  # rad/s^2
+
+
+# reward weights (per second; multiplied by control_dt in the env)
+DEFAULT_REWARDS = {
+    "track_lin": 1.5,
+    "track_ang": 0.8,
+    "lin_vel_z": -2.0,
+    "ang_vel_xy": -0.05,
+    "orientation": -5.0,
+    "base_height": -50.0,
+    "torques": -2e-4,
+    "joint_acc": -2.5e-7,
+    "action_rate": -0.02,
+    "action_acc": -0.01,
+    "residual": -0.05,
+    "feet_slip": -0.1,
+    "joint_limits": -2.0,
+    "stand_still": -0.5,
+    "termination": -2.0,
+}
+
+
+@dataclass(frozen=True)
+class LocoConfig:
+    sim: SimConfig = field(default_factory=SimConfig)  # 50 Hz, full DR, 66-86 ms
+    gait: GaitConfig = field(default_factory=GaitConfig)
+    cmd: CommandConfig = field(default_factory=CommandConfig)
+    rewards: dict = field(default_factory=lambda: dict(DEFAULT_REWARDS))
+
+    episode_s: float = 20.0
+    history: int = 15  # actor observation history (0.3 s at 50 Hz)
+
+    track_sigma_lin: float = 0.1  # exp kernel on squared xy velocity error
+    track_sigma_ang: float = 0.25
+    soft_limit: float = 0.95  # fraction of joint range before penalty
+
+    # termination
+    max_tilt: float = 0.8  # rad
+    min_height: float = 0.08  # m
+
+    @property
+    def episode_steps(self) -> int:
+        return int(round(self.episode_s / self.sim.control_dt))
+
+
+@dataclass(frozen=True)
+class PPOConfig:
+    n_envs: int = 4096
+    total_steps: int = 200_000_000
+    unroll: int = 24
+    epochs: int = 5
+    minibatches: int = 4
+    gamma: float = 0.99
+    lam: float = 0.95
+    clip: float = 0.2
+    value_coef: float = 1.0
+    entropy_coef: float = 0.005
+    est_coef: float = 1.0  # estimator supervised loss weight
+    lr: float = 1e-3
+    desired_kl: float = 0.01  # adaptive lr (rsl_rl schedule)
+    lr_min: float = 1e-5
+    lr_max: float = 1e-2
+    max_grad_norm: float = 1.0
+    init_std: float = 0.4
+    actor_hidden: tuple = (512, 256, 128)
+    critic_hidden: tuple = (512, 256, 128)
+    est_hidden: tuple = (256, 128)
+    seed: int = 0
+    log_every: int = 10  # iterations
+    ckpt_every: int = 200
+    logdir: str = ""

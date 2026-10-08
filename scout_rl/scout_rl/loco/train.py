@@ -1,0 +1,241 @@
+"""PPO for the Phase-2 locomotion env (asymmetric actor-critic + estimator).
+
+    python -m scout_rl.loco.train --logdir logs/loco_v1 [--steps 200000000]
+
+rsl_rl-style PPO: adaptive learning rate from the KL of each minibatch,
+clipped value loss, time-out bootstrapping from the final critic obs.
+The estimator's supervised loss is optimized jointly.
+"""
+
+import argparse
+import json
+import os
+import time
+from dataclasses import asdict, replace
+
+import numpy as np
+import warp as wp
+
+wp.init()
+import jax
+import jax.numpy as jp
+import optax
+
+from scout_rl.loco import networks as nets
+from scout_rl.loco.config import LocoConfig, PPOConfig
+from scout_rl.loco.env import LocoEnv
+
+LOG_2PI = float(np.log(2.0 * np.pi))
+
+
+class TBWriter:
+    def __init__(self, logdir):
+        from tensorboard.compat.proto.event_pb2 import Event
+        from tensorboard.compat.proto.summary_pb2 import Summary
+        from tensorboard.summary.writer.event_file_writer import EventFileWriter
+
+        self._E, self._S, self._w = Event, Summary, EventFileWriter(logdir)
+
+    def scalars(self, step, kv):
+        vals = [self._S.Value(tag=k, simple_value=float(v)) for k, v in kv.items()]
+        self._w.add_event(self._E(wall_time=time.time(), step=step, summary=self._S(value=vals)))
+        self._w.flush()
+
+
+def log_prob(a, mean, log_std):
+    z = (a - mean) / jp.exp(log_std)
+    return jp.sum(-0.5 * z**2 - log_std - 0.5 * LOG_2PI, axis=-1)
+
+
+def train(cfg: LocoConfig, ppo: PPOConfig):
+    os.makedirs(ppo.logdir, exist_ok=True)
+    with open(os.path.join(ppo.logdir, "config.json"), "w") as f:
+        json.dump({"loco": asdict(cfg), "ppo": asdict(ppo)}, f, indent=1, default=str)
+    writer = TBWriter(ppo.logdir)
+
+    n, T = ppo.n_envs, ppo.unroll
+    env = LocoEnv(cfg, n)
+    env_reset = jax.vmap(env.reset)
+    env_step = jax.vmap(env.step)
+
+    rng = jax.random.PRNGKey(ppo.seed)
+    rng, k_p, k_e = jax.random.split(rng, 3)
+    params = nets.init_params(k_p, env.obs_size, env.critic_size, env.action_size, env.est_size, ppo)
+    norm = {"actor": nets.norm_init(env.obs_size), "critic": nets.norm_init(env.critic_size)}
+    opt = optax.chain(
+        optax.clip_by_global_norm(ppo.max_grad_norm),
+        optax.inject_hyperparams(optax.adam)(learning_rate=ppo.lr),
+    )
+    opt_state = opt.init(params)
+    state = jax.jit(env_reset)(jax.random.split(k_e, n))
+    # desynchronize episodes: falls are rare, so without this every env
+    # times out on the same step forever (whole batches of ramp-up data)
+    info = dict(state.info)
+    info["step"] = jax.random.randint(k_e, (n,), 0, cfg.episode_steps, jp.int32)
+    state = state._replace(info=info)
+
+    # ------------------------------------------------------------ rollout
+    def rollout(params, norm, state, rng):
+        def one(carry, _):
+            state, rng = carry
+            rng, k = jax.random.split(rng)
+            obs = state.obs
+            mean, _ = nets.actor_forward(params, norm, obs["actor"])
+            log_std = jp.maximum(params["log_std"], jp.log(0.05))
+            action = mean + jp.exp(log_std) * jax.random.normal(k, mean.shape)
+            value = nets.critic_forward(params, norm, obs["critic"])
+            nxt = env_step(state, action)
+            tr = {
+                "actor": obs["actor"], "critic": obs["critic"], "est": obs["est"],
+                "action": action, "logp": log_prob(action, mean, log_std), "value": value,
+                "mean": mean,
+                "reward": nxt.reward, "done": nxt.done, "trunc": nxt.truncation,
+                "final_critic": nxt.info["final_critic"], "rewards": nxt.info["rewards"],
+                "cmd": nxt.info["cmd_s"],
+            }
+            return (nxt, rng), tr
+
+        (state, rng), batch = jax.lax.scan(one, (state, rng), None, length=T)
+        return state, rng, batch
+
+    # ------------------------------------------------------------ gae
+    def gae(params, norm, batch, last_critic):
+        v = batch["value"]
+        v_last = nets.critic_forward(params, norm, last_critic)
+        v_next_obs = jp.concatenate([v[1:], v_last[None]], 0)
+        v_final = nets.critic_forward(params, norm, batch["final_critic"])
+        done = batch["done"].astype(jp.float32)
+        trunc = batch["trunc"].astype(jp.float32)
+        # terminal: 0; time-out: value of the pre-reset state; else next obs
+        v_next = jp.where(batch["trunc"], v_final, v_next_obs) * (1.0 - done)
+        delta = batch["reward"] + ppo.gamma * v_next - v
+        cont = 1.0 - jp.maximum(done, trunc)
+
+        def back(adv, x):
+            d, c = x
+            adv = d + ppo.gamma * ppo.lam * c * adv
+            return adv, adv
+
+        _, adv = jax.lax.scan(back, jp.zeros(n), (delta[::-1], cont[::-1]))
+        adv = adv[::-1]
+        return adv, adv + v
+
+    # ------------------------------------------------------------ update
+    def loss_fn(params, norm, mb):
+        mean, est = nets.actor_forward(params, norm, mb["actor"])
+        log_std = jp.maximum(params["log_std"], jp.log(0.05))
+        logp = log_prob(mb["action"], mean, log_std)
+        ratio = jp.exp(logp - mb["logp"])
+        adv = (mb["adv"] - mb["adv"].mean()) / (mb["adv"].std() + 1e-8)
+        pg = -jp.mean(jp.minimum(ratio * adv, jp.clip(ratio, 1 - ppo.clip, 1 + ppo.clip) * adv))
+        value = nets.critic_forward(params, norm, mb["critic"])
+        v_clip = mb["value"] + jp.clip(value - mb["value"], -ppo.clip, ppo.clip)
+        v_loss = jp.mean(jp.maximum(jp.square(value - mb["ret"]), jp.square(v_clip - mb["ret"])))
+        entropy = jp.sum(log_std + 0.5 * (LOG_2PI + 1.0))
+        est_loss = jp.mean(jp.square(est - mb["est"]))
+        loss = pg + ppo.value_coef * v_loss - ppo.entropy_coef * entropy + ppo.est_coef * est_loss
+        # exact KL(old || new) for diagonal Gaussians (drives the lr schedule)
+        old_ls = mb["log_std"]
+        kl = jp.mean(jp.sum(
+            log_std - old_ls
+            + (jp.exp(2 * old_ls) + jp.square(mb["mean"] - mean)) / (2 * jp.exp(2 * log_std))
+            - 0.5, axis=-1))
+        return loss, {"pg": pg, "v_loss": v_loss, "entropy": entropy, "est_loss": est_loss,
+                      "kl": kl, "clip_frac": jp.mean(jp.abs(ratio - 1) > ppo.clip)}
+
+    def update(params, opt_state, norm, batch, adv, ret, rng):
+        flat = {k: batch[k].reshape(T * n, *batch[k].shape[2:])
+                for k in ("actor", "critic", "est", "action", "logp", "value", "mean")}
+        flat["adv"], flat["ret"] = adv.reshape(-1), ret.reshape(-1)
+        # state-independent std: the rollout's log_std is the pre-update one
+        flat["log_std"] = jp.broadcast_to(
+            jp.maximum(params["log_std"], jp.log(0.05)), flat["mean"].shape)
+        mb_size = (T * n) // ppo.minibatches
+
+        def epoch(carry, k):
+            def mb_step(carry, idx):
+                params, opt_state = carry
+                mb = {key: v[idx] for key, v in flat.items()}
+                (loss, m), g = jax.value_and_grad(loss_fn, has_aux=True)(params, norm, mb)
+                # adaptive lr (rsl_rl): shrink on high KL, grow on low
+                inj = opt_state[1]
+                lr = inj.hyperparams["learning_rate"]
+                lr = jp.where(m["kl"] > 2 * ppo.desired_kl, lr / 1.5,
+                     jp.where(m["kl"] < 0.5 * ppo.desired_kl, lr * 1.5, lr))
+                lr = jp.clip(lr, ppo.lr_min, ppo.lr_max)
+                opt_state = (opt_state[0], inj._replace(
+                    hyperparams={**inj.hyperparams, "learning_rate": lr}))
+                upd, opt_state = opt.update(g, opt_state, params)
+                params = optax.apply_updates(params, upd)
+                m["loss"], m["grad_norm"], m["lr"] = loss, optax.global_norm(g), lr
+                return (params, opt_state), m
+
+            perm = jax.random.permutation(k, T * n)[: mb_size * ppo.minibatches]
+            return jax.lax.scan(mb_step, carry, perm.reshape(ppo.minibatches, mb_size))
+
+        (params, opt_state), m = jax.lax.scan(
+            epoch, (params, opt_state), jax.random.split(rng, ppo.epochs))
+        return params, opt_state, jax.tree_util.tree_map(jp.mean, m)
+
+    @jax.jit
+    def iteration(params, opt_state, norm, state, rng):
+        state, rng, batch = rollout(params, norm, state, rng)
+        adv, ret = gae(params, norm, batch, state.obs["critic"])
+        rng, k = jax.random.split(rng)
+        params, opt_state, m = update(params, opt_state, norm, batch, adv, ret, k)
+        norm = {"actor": nets.norm_update(norm["actor"], batch["actor"]),
+                "critic": nets.norm_update(norm["critic"], batch["critic"])}
+        ends = jp.maximum(batch["done"], batch["trunc"]).astype(jp.float32)
+        m.update({
+            "reward": jp.mean(batch["reward"]),
+            "done_rate": jp.mean(batch["done"]),
+            "trunc_rate": jp.mean(batch["trunc"]),
+            "value": jp.mean(batch["value"]),
+            "std": jp.mean(jp.exp(params["log_std"])),
+            "ends": jp.sum(ends),
+        })
+        w = cfg.rewards
+        for k_, v in batch["rewards"].items():
+            m[f"rew/{k_}"] = jp.mean(v) * w[k_] * (1.0 if k_ == "termination" else env.dt)
+        return params, opt_state, norm, state, rng, m
+
+    # ------------------------------------------------------------ loop
+    iters = max(ppo.total_steps // (T * n), 1)
+    print(f"logdir {ppo.logdir}: {iters} iterations x {T} steps x {n} envs "
+          f"(obs {env.obs_size}, critic {env.critic_size}, action {env.action_size})", flush=True)
+    print("compiling (a few minutes)...", flush=True)
+    t0 = last = time.time()
+    for it in range(iters):
+        params, opt_state, norm, state, rng, m = iteration(params, opt_state, norm, state, rng)
+        steps = (it + 1) * T * n
+        if it % ppo.log_every == 0 or it == iters - 1:
+            m = {k: float(v) for k, v in jax.device_get(m).items()}
+            now = time.time()
+            sps = (ppo.log_every * T * n) / (now - last) if it else 0.0
+            last = now
+            m["sps"] = sps
+            writer.scalars(steps, m)
+            print(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {sps:7.0f}  rew {m['reward']:.4f}  "
+                  f"done {m['done_rate']:.4f}  track {m['rew/track_lin']/ (cfg.rewards['track_lin']*env.dt):.3f}  "
+                  f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
+                  f"est {m['est_loss']:.4f}", flush=True)
+        if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
+            nets.save(os.path.join(ppo.logdir, f"ckpt_{steps}.npz"), params, norm,
+                      {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})
+    print(f"done in {(time.time() - t0)/60:.1f} min", flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--logdir", default="")
+    p.add_argument("--steps", type=int, default=PPOConfig.total_steps)
+    p.add_argument("--envs", type=int, default=PPOConfig.n_envs)
+    p.add_argument("--seed", type=int, default=0)
+    args = p.parse_args()
+    logdir = args.logdir or os.path.join("logs", time.strftime("loco_%Y%m%d_%H%M%S"))
+    ppo = replace(PPOConfig(), logdir=logdir, total_steps=args.steps, n_envs=args.envs, seed=args.seed)
+    train(LocoConfig(), ppo)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,130 @@
+"""Checks for the Phase-2 locomotion stack (scout_rl/loco).
+
+    python -m scout_rl.test_loco
+
+CPU checks always run; the env check needs a GPU visible to JAX.
+"""
+
+import mujoco
+import numpy as np
+import warp as wp
+
+wp.init()
+import jax
+import jax.numpy as jp
+
+from scout_rl import constants as C
+from scout_rl.loco import gait as gait_fn
+from scout_rl.loco import kinematics as kin
+
+
+def _site_feet(m, d, q):
+    d.qpos[:] = 0.0
+    d.qpos[3] = 1.0
+    d.qpos[7:] = q
+    mujoco.mj_kinematics(m, d)
+    return np.array([d.site_xpos[m.site(s).id] for s in C.FOOT_SITES])
+
+
+def check_kinematics_exact():
+    # FK must equal MuJoCo; IK must round-trip through MuJoCo's FK
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    d = mujoco.MjData(m)
+    geo = kin.geometry_from_model(m)
+    lo, hi = m.jnt_range[1:, 0], m.jnt_range[1:, 1]
+    stand = m.key_qpos[0, 7:]
+    rng = np.random.default_rng(0)
+    fk_err = ik_err = 0.0
+    for _ in range(500):
+        q = np.clip(stand + rng.uniform(-0.5, 0.5, 12), lo, hi)
+        feet = _site_feet(m, d, q)
+        fk_err = max(fk_err, np.abs(np.asarray(kin.legs_fk(jp.array(q), geo)) - feet).max())
+        q_ik = np.asarray(kin.legs_ik(jp.array(feet), geo))
+        ik_err = max(ik_err, np.abs(_site_feet(m, d, q_ik) - feet).max())
+    assert fk_err < 1e-6 and ik_err < 1e-6, (fk_err, ik_err)
+    print(f"kinematics check ok: FK err {fk_err:.1e} m, IK->FK err {ik_err:.1e} m")
+
+
+def check_gait_continuity():
+    # one leg over a full cycle at fine resolution: position and velocity
+    # continuous everywhere (incl. lift-off / touch-down), apex = h
+    duty, h, f = 0.6, 0.035, 2.0
+    d = jp.array([[0.12, 0.03]] * 4)
+    phases = jp.linspace(0.0, 1.0, 20001)[:-1]
+    pos = jax.vmap(lambda p: gait_fn.foot_offsets(jp.full(4, p), d, h, duty)[0])(phases)
+    pos = np.asarray(pos)
+    dt = (1.0 / f) / len(phases)
+    vel = np.diff(pos, axis=0) / dt
+    acc_jump = np.abs(np.diff(vel, axis=0)).max()
+    assert np.abs(np.diff(pos, axis=0)).max() < 1e-4, "position jump"
+    assert acc_jump < 0.05, f"velocity jump {acc_jump:.3f} m/s"  # C1
+    assert abs(pos[:, 2].max() - h) < 1e-6 and pos[:, 2].min() >= -1e-9
+    overshoot = max(pos[:, 0].max() - 0.06, -0.06 - pos[:, 0].min())
+    assert overshoot < 0.15 * 0.12, overshoot
+    print(f"gait continuity check ok: max |dv| per sample {acc_jump:.4f} m/s, "
+          f"apex {pos[:, 2].max()*100:.1f} cm, swing overshoot {overshoot*1000:.1f} mm")
+
+
+def check_stance_velocity():
+    # stance feet move (in the base frame) at -(v + w x r): no skid
+    duty, f = 0.6, 2.0
+    r = jp.array([[0.13, 0.11], [0.13, -0.11], [-0.15, 0.11], [-0.15, -0.11]])
+    cmd = jp.array([0.4, -0.1, 0.5])
+    d = gait_fn.stride_vectors(cmd, r, duty / f)
+    p0, p1 = 0.10, 0.11  # both inside stance
+    x0 = gait_fn.foot_offsets(jp.full(4, p0), d, 0.03, duty)[:, :2]
+    x1 = gait_fn.foot_offsets(jp.full(4, p1), d, 0.03, duty)[:, :2]
+    v_feet = (x1 - x0) / ((p1 - p0) / f)
+    expect = -jp.stack([cmd[0] - cmd[2] * r[:, 1], cmd[1] + cmd[2] * r[:, 0]], -1)
+    assert jp.allclose(v_feet, expect, atol=1e-4), (v_feet, expect)
+    print("stance velocity check ok: feet sweep at exactly -(v + w x r)")
+
+
+def gpu_available() -> bool:
+    try:
+        return len(jax.devices("gpu")) > 0
+    except RuntimeError:
+        return False
+
+
+def check_env():
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.env import LocoEnv
+    from dataclasses import replace
+
+    cfg = LocoConfig()
+    cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
+    env = LocoEnv(cfg, 2)
+    st = jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(0), 2))
+    assert st.obs["actor"].shape == (2, env.obs_size)
+    assert st.obs["critic"].shape == (2, env.critic_size), st.obs["critic"].shape
+    assert st.obs["est"].shape == (2, env.est_size)
+    # zero command + zero action: feet never lift, targets stay at stand
+    info = dict(st.info)
+    info["cmd"] = jp.zeros((2, 3))
+    info["mode"] = jp.zeros_like(info["mode"])
+    info["timer"] = jp.full_like(info["timer"], 10**6)
+    st = st._replace(info=info)
+    step = jax.jit(jax.vmap(env.step))
+    for _ in range(50):
+        st = step(st, jp.zeros((2, env.action_size)))
+    dq = float(jp.abs(st.info["q_target"] - env.q_stand).max())
+    assert dq < 1e-5, dq
+    assert not bool(st.done.any())
+    print(f"env check ok: obs {env.obs_size}, critic {env.critic_size}, est {env.est_size}; "
+          f"zero command holds the stand pose (max dq {dq:.1e})")
+
+
+def main():
+    check_kinematics_exact()
+    check_gait_continuity()
+    check_stance_velocity()
+    if not gpu_available():
+        print("\nno GPU visible to JAX — skipping env check")
+        return
+    check_env()
+    print("\nall loco checks passed")
+
+
+if __name__ == "__main__":
+    main()

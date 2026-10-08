@@ -112,6 +112,62 @@ def check_heading_hold():
     print("heading hold check ok: deadband, gain, cap, standing, steering, re-latch, wrap")
 
 
+def check_joystick():
+    from scout_rl.loco import joystick as js
+    from scout_rl.loco.config import CommandConfig
+
+    c = CommandConfig()
+    lim = (c.vx_range, c.vy_range, c.wz_range)
+    cmd = lambda lx, ly, rx, s=1.0: js.stick_command(lx, ly, rx, s, *lim)
+
+    # centered / inside the deadzone -> exactly zero (heading hold must see "not steering")
+    assert np.all(cmd(0.0, 0.0, 0.0) == 0.0) and np.all(cmd(0.08, -0.08, 0.1) == 0.0)
+    # stick up = forward at the trained limit; down = reverse at its (smaller) limit
+    assert np.allclose(cmd(0.0, -1.0, 0.0), [c.vx_range[1], 0, 0])
+    assert np.allclose(cmd(0.0, 1.0, 0.0), [c.vx_range[0], 0, 0])
+    # stick left = +vy (leftward step); right-stick left = +wz (left turn)
+    assert np.allclose(cmd(-1.0, 0.0, 0.0), [0, c.vy_range[1], 0])
+    assert np.allclose(cmd(0.0, 0.0, -1.0), [0, 0, c.wz_range[1]])
+    assert np.allclose(cmd(0.0, 0.0, 1.0), [0, 0, -c.wz_range[1]])
+    # deadzone rescales smoothly (no jump at the edge), speed scale multiplies everything
+    just_out = cmd(0.0, -(js.STICK_DEADZONE + 0.01), 0.0)[0]
+    assert 0.0 < just_out < 0.05 * c.vx_range[1], just_out
+    assert np.allclose(cmd(-1.0, -1.0, -1.0, 0.5), 0.5 * cmd(-1.0, -1.0, -1.0))
+    # a full diagonal never exceeds the per-axis limits
+    assert np.all(np.abs(cmd(-1.0, -1.0, 0.0)) <= np.array([c.vx_range[1], c.vy_range[1], 0.0]) + 1e-6)
+
+    # Gamepad on a fake backend: edge-detected buttons, B held, hot-plug
+    class Fake:
+        reading = None
+
+        def read(self):
+            return self.reading
+
+    S = js.PadState
+    fake, pad = Fake(), js.Gamepad(Fake(), verbose=False)
+    pad.backend = fake
+    assert pad.poll() is None  # no pad
+    fake.reading = ("Test Pad", S(0, 0, 0, False, False, False, False))
+    assert pad.poll().scale_step == 0
+    fake.reading = ("Test Pad", S(0, 0, 0, True, True, False, True))  # B, Start, RB down
+    i = pad.poll()
+    assert i.stand and i.reset and i.scale_step == 1
+    i = pad.poll()  # still held: B stays, Start/RB do NOT repeat
+    assert i.stand and not i.reset and i.scale_step == 0
+    fake.reading = ("Test Pad", S(0, 0, 0, False, False, True, False))  # LB pressed
+    i = pad.poll()
+    assert not i.stand and i.scale_step == -1
+    fake.reading = None
+    assert pad.poll() is None  # unplugged
+    fake.reading = ("Test Pad", S(0, 0, 0, False, True, False, False))  # replug, Start held
+    assert pad.poll().reset  # fresh press after reconnect counts
+
+    # real GLFW backend: must not crash with no pad (or no display)
+    reading = js.GlfwBackend().read()
+    note = "no pad connected" if reading is None else f"found {reading[0]!r}"
+    print(f"joystick check ok: mapping, deadzones, edges, hot-plug; GLFW backend: {note}")
+
+
 def gpu_available() -> bool:
     try:
         return len(jax.devices("gpu")) > 0
@@ -152,6 +208,7 @@ def main():
     check_gait_continuity()
     check_stance_velocity()
     check_heading_hold()
+    check_joystick()
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping env check")
         return

@@ -1,13 +1,23 @@
 """Watch a Phase-2 policy (or the bare gait generator) in the MuJoCo viewer.
 
-    python -m scout_rl.loco.play --ckpt logs/loco_v1/ckpt_N.npz
+    python -m scout_rl.loco.play --ckpt logs/loco_v2/ckpt_N.npz
     python -m scout_rl.loco.play --open-loop          # generator, zero action
-    add --nominal to disable randomization/pushes
+    add --nominal to disable randomization/pushes, --no-pad to ignore gamepads
 
 Physics runs on the GPU env (servo delay, DR, IMU model); the CPU model
-only renders. Keys: W/S vx ±0.1, A/D vy ±0.1, Q/E wz ±0.1, Space stand,
-H toggle heading hold (on by default: keeps the heading when you aren't
-steering; Q/E steer and the hold re-latches when wz returns to 0).
+only renders. Heading hold is on by default: it keeps the heading while
+you aren't steering and re-latches when you stop turning.
+
+Gamepad (Xbox-style; used automatically when one is connected, hot-plug ok):
+    left stick     move (forward/back = vx, left/right = vy)
+    right stick X  turn
+    B (hold)       stand
+    Start          reset the episode
+    LB / RB        speed scale down / up (25% .. 100%, default 100%)
+
+Keyboard (used when no gamepad is connected):
+    W/S vx, A/D vy, Q/E wz (±0.1 per press), Space stand,
+    H heading hold on/off, R reset
 """
 
 import argparse
@@ -24,17 +34,21 @@ import jax.numpy as jp
 
 from scout_rl.loco.config import LocoConfig
 from scout_rl.loco.env import LocoEnv
+from scout_rl.loco.joystick import SCALES, Gamepad, stick_command
 from scout_rl.play import _preload_nix_gl
 
-KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E, KEY_H, KEY_SPACE = 87, 65, 83, 68, 81, 69, 72, 32
+KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E = 87, 65, 83, 68, 81, 69
+KEY_H, KEY_R, KEY_SPACE = 72, 82, 32
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--ckpt", default="")
     p.add_argument("--open-loop", action="store_true")
     p.add_argument("--nominal", action="store_true")
-    p.add_argument("--cmd", type=float, nargs=3, default=[0.4, 0.0, 0.0])
+    p.add_argument("--no-pad", action="store_true", help="ignore gamepads")
+    p.add_argument("--cmd", type=float, nargs=3, default=[0.4, 0.0, 0.0],
+                   help="initial keyboard command (a connected gamepad overrides it)")
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
     assert args.ckpt or args.open_loop, "give --ckpt or --open-loop"
@@ -50,18 +64,29 @@ def main():
         cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
     env = LocoEnv(cfg, 1)
     step = jax.jit(env.step)
+    reset = jax.jit(env.reset)
     if args.open_loop:
         policy = jax.jit(lambda o: jp.zeros(env.action_size))
     else:
         from scout_rl.loco.networks import load_actor
 
         policy = load_actor(args.ckpt)
-    st = env.reset(jax.random.PRNGKey(args.seed))
+    st = reset(jax.random.PRNGKey(args.seed))
+    episode = [args.seed]
 
+    pad = None if args.no_pad else Gamepad()
+    c = cfg.cmd
     cmd = np.array(args.cmd, dtype=np.float32)
-    lim = [cfg.cmd.vx_range, cfg.cmd.vy_range, cfg.cmd.wz_range]
+    lim = [c.vx_range, c.vy_range, c.wz_range]
     hold = [True]
     relatch = [True]
+    want_reset = [False]
+    scale_i = [len(SCALES) - 1]
+
+    def status(prefix=""):
+        print(f"{prefix}cmd vx={cmd[0]:+.2f} vy={cmd[1]:+.2f} wz={cmd[2]:+.2f} "
+              f"heading-hold={'on' if hold[0] else 'off'} speed-scale={SCALES[scale_i[0]]:.0%}",
+              flush=True)
 
     def key(k):
         idx = {KEY_W: (0, 0.1), KEY_S: (0, -0.1), KEY_A: (1, 0.1), KEY_D: (1, -0.1),
@@ -74,8 +99,11 @@ def main():
         elif k == KEY_H:
             hold[0] = not hold[0]
             relatch[0] = hold[0]
-        print(f"cmd vx={cmd[0]:+.1f} vy={cmd[1]:+.1f} wz={cmd[2]:+.1f} "
-              f"heading-hold={'on' if hold[0] else 'off'}", flush=True)
+        elif k == KEY_R:
+            want_reset[0] = True
+        else:
+            return
+        status()
 
     def pin(st):
         info = dict(st.info)
@@ -91,8 +119,25 @@ def main():
     d = mujoco.MjData(m)
     next_t = time.perf_counter()
     with mujoco.viewer.launch_passive(m, d, key_callback=key) as viewer:
-        print("keys: W/S vx, A/D vy, Q/E yaw, H heading hold, Space stand", flush=True)
+        print("gamepad: left stick move, right stick X turn, B stand, Start reset, "
+              "LB/RB speed | keyboard: W/S/A/D/Q/E, Space, H, R", flush=True)
         while viewer.is_running():
+            joy = pad.poll() if pad is not None else None
+            if joy is not None:  # a connected gamepad owns the command
+                if joy.scale_step:
+                    scale_i[0] = int(np.clip(scale_i[0] + joy.scale_step, 0, len(SCALES) - 1))
+                    status("speed scale -> ")
+                cmd[:] = 0.0 if joy.stand else stick_command(
+                    joy.lx, joy.ly, joy.rx, SCALES[scale_i[0]], *lim)
+                want_reset[0] = want_reset[0] or joy.reset
+
+            if want_reset[0]:
+                episode[0] += 1
+                st = reset(jax.random.PRNGKey(episode[0]))
+                relatch[0] = hold[0]
+                want_reset[0] = False
+                print("reset", flush=True)
+
             st = pin(st)
             st = step(st, policy(st.obs["actor"]))
             if bool(st.done):

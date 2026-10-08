@@ -6,8 +6,6 @@ SCENE_XML = str(ROOT / "assets" / "worlds" / "plane.xml")
 
 # Robot structure
 NUM_JOINTS = 12
-NUM_ACTUATORS = 12
-NUM_FEET = 4
 
 QPOS_JOINT_START = 7  # index where joint angles begin in qpos
 QVEL_JOINT_START = 6  # index where joint vels begin in qvel
@@ -40,50 +38,9 @@ HIP_BODIES = [
     "back_right_hip",
 ]
 
-# Joint and actuator names
-JOINT_NAMES = [
-    "front_left_hip",
-    "front_left_upper_leg",
-    "front_left_lower_leg",
-    "front_right_hip",
-    "front_right_upper_leg",
-    "front_right_lower_leg",
-    "back_left_hip",
-    "back_left_upper_leg",
-    "back_left_lower_leg",
-    "back_right_hip",
-    "back_right_upper_leg",
-    "back_right_lower_leg",
-]
-ACTUATOR_NAMES = [
-    "fl_hip",
-    "fl_upper",
-    "fl_lower",
-    "fr_hip",
-    "fr_upper",
-    "fr_lower",
-    "bl_hip",
-    "bl_upper",
-    "bl_lower",
-    "br_hip",
-    "br_upper",
-    "br_lower",
-]
-
 # Leg index groupings into qpos[7:] / qvel[6:]
-FL_JOINTS = jp.array([0, 1, 2])
-FR_JOINTS = jp.array([3, 4, 5])
-BL_JOINTS = jp.array([6, 7, 8])
-BR_JOINTS = jp.array([9, 10, 11])
-HIP_JOINTS = jp.array([0, 3, 6, 9])
 UPPER_JOINTS = jp.array([1, 4, 7, 10])
 LOWER_JOINTS = jp.array([2, 5, 8, 11])
-
-# Leg indices as integers for readable indexing
-FL = 0
-FR = 1
-BL = 2
-BR = 3
 
 # Joint limits from MJCF
 JOINT_LIMITS = jp.array(
@@ -102,10 +59,6 @@ JOINT_LIMITS = jp.array(
         [-2.9, 1.5708],  # br_lower
     ]
 )
-
-# Physical constants
-MAX_TORQUE = 3.5  # N·m, from MJCF forcerange
-FOOT_RADIUS = 0.019  # m, sphere geom size
 
 # Command norm below this counts as "stand still" (used by reward terms)
 ZERO_CMD_THRESHOLD = 0.05

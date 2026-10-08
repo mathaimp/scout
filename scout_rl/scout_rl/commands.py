@@ -43,7 +43,3 @@ def maybe_resample_command(
         command,
     )
 
-
-def is_zero_command(command: jax.Array, threshold: float = 0.05) -> jax.Array:
-    """True if command is essentially zero — used to penalize unnecessary movement."""
-    return jp.linalg.norm(command) < threshold

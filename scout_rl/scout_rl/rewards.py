@@ -92,55 +92,7 @@ def action_rate(
     return jp.sum(jp.square(action - last_action))
 
 
-def joint_vel(data: mjx.Data) -> jax.Array:
-    """Penalty for large joint velocities."""
-    return jp.sum(jp.square(data.qvel[C.QVEL_JOINT_START :]))
-
-
-# Gait rewards
-def gait_contact(
-    foot_contacts: jax.Array,
-    phase: jax.Array,
-    command: jax.Array,
-) -> jax.Array:
-    """Penalty for deviating from the trot contact schedule.
-
-    Diagonal leg pairs (FL+BR / FR+BL) alternate stance in antiphase.
-    Target contact per foot: 0.5 * (1 + cos(2*pi*phase + offset)).
-    Dense, clock-locked signal the policy can learn immediately.
-    Gated by `moving` (like feet_air_time/stand_still) so standing at
-    zero command is never punished for not trotting.
-    """
-    offsets = jp.array([0.0, jp.pi, jp.pi, 0.0])  # FL FR BL BR
-    targets = 0.5 * (1.0 + jp.cos(2.0 * jp.pi * phase + offsets))
-    err = jp.sum(jp.square(foot_contacts - targets))
-    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
-    return err * moving
-
-
 # Feet rewards
-def feet_air_time(
-    air_time: jax.Array,
-    first_contact: jax.Array,
-    command: jax.Array,
-    min_air_time: float = 0.05,
-    max_air_time: float = 0.5,
-) -> jax.Array:
-    """Reward for feet spending time in the air.
-
-    Encourages lifting feet — without this the policy learns to shuffle.
-    Only rewards when there is a nonzero command.
-    Clipped to [min, max] to discourage very long or very short swings.
-    """
-    air_time_clipped = jp.clip(
-        air_time - min_air_time, 0.0, max_air_time - min_air_time
-    )
-    reward = jp.sum(air_time_clipped * first_contact)
-    # zero reward when standing still
-    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
-    return reward * moving
-
-
 def feet_slip(
     data: mjx.Data,
     foot_contacts: jax.Array,
@@ -153,43 +105,6 @@ def feet_slip(
     foot_vels = data.sensordata[foot_linvel_idx]  # (4, 3)
     foot_vel_norms = jp.linalg.norm(foot_vels[:, :2], axis=-1)  # (4,)
     return jp.sum(foot_vel_norms * foot_contacts)
-
-
-def feet_clearance(
-    foot_z: jax.Array,
-    foot_vels: jax.Array,
-    foot_contacts: jax.Array,
-    max_foot_height: float,
-) -> jax.Array:
-    """Swing-apex shaper: penalize airborne feet below the target height.
-
-    |foot_z - target_apex| weighted by foot speed, masked to swing feet
-    only. Stance feet are exempt unconditionally — our light robot
-    slides during stance (~0.3 m/s), and v3 showed that charging
-    clearance there makes the policy shed contact and stagger. Stance
-    sliding stays the job of feet_slip. Self-gating: zero command ->
-    no foot motion -> no penalty.
-    """
-    vel_norm = jp.sqrt(jp.linalg.norm(foot_vels[:, :2], axis=-1))
-    delta = jp.abs(foot_z - max_foot_height)
-    swing = 1.0 - foot_contacts
-    return jp.sum(delta * vel_norm * swing)
-
-
-def feet_height(
-    swing_peak: jax.Array,
-    first_contact: jax.Array,
-    max_foot_height: float,
-    command: jax.Array,
-) -> jax.Array:
-    """Penalize swing apex deviating from the target step height.
-
-    Evaluated at touchdown on the swing that just ended; gated by
-    `moving` like the other gait terms.
-    """
-    moving = jp.linalg.norm(command) > C.ZERO_CMD_THRESHOLD
-    error = swing_peak / max_foot_height - 1.0
-    return jp.sum(jp.square(error) * first_contact) * moving
 
 
 def joint_limits(
@@ -240,12 +155,6 @@ DEFAULT_WEIGHTS = {
     "ang_vel_xy": -0.05,
     "torques": -2e-4,
     "action_rate": -0.01,
-    "joint_vel": 0.0,
-    # gait-shaping terms off: the Bezier prior *is* the gait pattern now
-    "feet_air_time": 0.0,
-    "gait_contact": 0.0,
-    "feet_clearance": 0.0,
-    "feet_height": 0.0,
     "feet_slip": -0.25,
     "joint_limits": -1.0,
     "stand_still": -1.0,

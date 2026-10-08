@@ -157,8 +157,6 @@
   <sensor>
     <!-- IMU -->
     <gyro          name="gyro"          site="imu"/>
-    <accelerometer name="accelerometer" site="imu"/>
-    <framequat     name="orientation"   objtype="site" objname="imu"/>
     <framelinvel   name="local_linvel"  objtype="site" objname="imu"/>
     <!-- foot contacts -->
     <force name="fl_foot_force" site="fl_foot_site"/>

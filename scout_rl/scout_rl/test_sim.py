@@ -19,7 +19,7 @@ from scout_rl import constants as C
 from scout_rl.sim import domain as dom_fn
 from scout_rl.sim import imu as imu_fn
 from scout_rl.sim import servo as servo_fn
-from scout_rl.sim.config import DomainConfig, SimConfig
+from scout_rl.sim.config import SimConfig
 
 
 # ---------------------------------------------------------------- model
@@ -92,8 +92,6 @@ def check_servo_speed_cpu():
     # suspended leg, unloaded 60° step on an upper-leg joint at each
     # datasheet voltage: peak speed must sit just under no-load, and
     # 60° should take a little longer than the datasheet's best case
-    from scout_rl.sim.core import Sim  # noqa: F401  (model prep below mirrors Sim)
-
     cfg = SimConfig(randomize=False, pushes=False)
     rows = []
     for v, t_sheet in ((5.0, 0.13), (6.0, 0.12), (7.4, 0.11)):

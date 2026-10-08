@@ -57,7 +57,6 @@ class LocomotionConfig:
 
     # actuation
     servo: ServoConfig = field(default_factory=ServoConfig)
-    action_delay_steps: int = 1  # nominal transport latency (10 ms)
 
     # domain randomization (per-episode, robot + friction)
     randomize: bool = True
@@ -128,8 +127,6 @@ class LocomotionConfig:
     gait_cd_scale: float = 0.05  # clearance modulation scale
     gait_residual_scale: float = 0.015  # per-foot XYZ residual scale
     gait_alpha: float = 0.7  # modulation low-pass filter
-    # target swing apex; ~35% of leg length — taller demands stomps (v3)
-    max_foot_height: float = 0.06  # m
 
     reward_weights: dict = field(default_factory=lambda: DEFAULT_WEIGHTS.copy())
 

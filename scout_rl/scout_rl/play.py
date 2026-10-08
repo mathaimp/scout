@@ -16,7 +16,6 @@ import warp as wp
 wp.init()
 import jax
 import jax.numpy as jp
-from flax import nnx
 
 from scout_rl.configs.walking import baseline
 from scout_rl.env import ScoutEnv
@@ -153,7 +152,6 @@ def play(ckpt_path, cmd0, seed):
     h_lim = baseline.height_range
 
     def apply_key(keycode):
-        nonlocal cmd
         if keycode == KEY_W:
             cmd[0] = np.clip(cmd[0] + 0.1, *VX_LIM)
         elif keycode == KEY_S:

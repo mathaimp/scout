@@ -43,7 +43,6 @@ class Transition(NamedTuple):
     linvel: jax.Array  # (T, N, 3) base-frame velocity
     base_height: jax.Array  # (T, N)
     contact_frac: jax.Array  # (T, N)
-    gstep: jax.Array  # (T, N) global curriculum step
     domain: dict  # per-env domain draws, each (T, N)
 
 
@@ -359,7 +358,6 @@ def train(cfg: TrainConfig):
                 linvel=env_state.info["linvel"],
                 base_height=env_state.info["base_height"],
                 contact_frac=env_state.info["contact_frac"],
-                gstep=env_state.info["gstep"],
                 domain=env_state.info["domain"],
             )
             return (
@@ -389,17 +387,11 @@ def train(cfg: TrainConfig):
             params, opt_state, batch, adv, target, h0, update_rng
         )
 
-        # weighted per-term contributions (sum equals the reported reward);
-        # ramped terms use their curriculum-scaled effective weight
+        # weighted per-term contributions (sum equals the reported reward)
         dt = baseline.control_dt
         weights = baseline.reward_weights
-        s = jp.clip(batch.gstep / baseline.curriculum_steps, 0.0, 1.0)
-        ramped = ("feet_clearance", "feet_height")
         per_term = {
-            f"rew/{k}": jp.mean(v)
-            * weights.get(k, 0.0)
-            * (jp.mean(s) if k in ramped else 1.0)
-            * dt
+            f"rew/{k}": jp.mean(v) * weights.get(k, 0.0) * dt
             for k, v in batch.rewards.items()
         }
 

@@ -17,18 +17,6 @@ from scout_rl.configs.base import LocomotionConfig
 from scout_rl.configs.walking import baseline
 from scout_rl.env import ScoutEnv
 
-
-def check_feet_air_time_reward():
-    # swing of 0.3s ending in touchdown with nonzero command
-    air_time = jp.array([0.3, 0.0, 0.0, 0.0])
-    first_contact = jp.array([1.0, 0.0, 0.0, 0.0])
-    command = jp.array([0.5, 0.0, 0.0])
-    reward = rew_fn.feet_air_time(air_time, first_contact, command)
-    expected = jp.clip(0.3 - 0.05, 0.0, 0.5 - 0.05)
-    assert jp.allclose(reward, expected), f"{reward} != {expected}"
-    print("feet_air_time reward check ok")
-
-
 def check_local_linvel():
     # yawed 90 degrees: world x velocity is base -y (lateral) velocity
     yaw = jp.pi / 2
@@ -71,48 +59,6 @@ def check_pose_reward():
     r_lower = rew_fn.pose(shifted_lower, stand)
     assert r_hip < r_lower < 1.0, (r_hip, r_lower)
     print(f"pose reward check ok: hip {float(r_hip):.3f} < lower {float(r_lower):.3f}")
-
-
-def check_gait_contact_gating():
-    # anti-phase contacts at phase 0: trot-correct pattern
-    contacts = jp.array([0.0, 1.0, 1.0, 0.0])
-    phase = jp.zeros(())
-    moving = rew_fn.gait_contact(contacts, phase, jp.array([0.5, 0.0, 0.0]))
-    standing = rew_fn.gait_contact(contacts, phase, jp.zeros(3))
-    assert standing == 0.0, standing
-    assert moving > 0.0, moving
-    print(f"gait_contact gating check ok: moving {float(moving):.2f}, standing 0")
-
-
-def check_feet_height_reward():
-    h = baseline.max_foot_height
-    peak_ok = jp.full((4,), h)
-    peak_drag = jp.zeros(4)
-    fc = jp.ones(4)
-    cmd = jp.array([0.5, 0.0, 0.0])
-    # swing apex exactly at target -> no penalty (float32 tolerance:
-    # x/x - 1 can leave ~1e-7 residue per foot)
-    assert jp.allclose(rew_fn.feet_height(peak_ok, fc, h, cmd), 0.0, atol=1e-5)
-    # no lift at all -> (0/h - 1)^2 = 1 per foot
-    assert jp.allclose(rew_fn.feet_height(peak_drag, fc, h, cmd), 4.0)
-    # zero command -> gated off
-    assert rew_fn.feet_height(peak_drag, fc, h, jp.zeros(3)) == 0.0
-    print("feet_height reward check ok")
-
-
-def check_feet_clearance_stance_mask():
-    h = 0.06
-    foot_z = jp.array([0.02, 0.02, 0.06, 0.06])
-    vels = jp.array([[0.3, 0.0, 0.0]] * 4)
-    contacts = jp.array([0.0, 1.0, 0.0, 1.0])
-    r = rew_fn.feet_clearance(foot_z, vels, contacts, h)
-    # foot 0: swinging, low, moving -> pays |0.02-h|*sqrt(0.3)
-    # foot 1: same state but stance -> exempt (the v4 fix)
-    # foot 2: swinging at apex -> free; foot 3: stance -> exempt
-    expected = 0.04 * jp.sqrt(0.3)
-    assert jp.allclose(r, expected), (r, expected)
-    print("feet_clearance stance-mask check ok")
-
 
 def check_total_mass():
     # upstream spot_mini_mini: 1.42 kg base + 4x(0.2 hip + 0.13 upper
@@ -326,13 +272,9 @@ def gpu_available() -> bool:
 
 
 def main():
-    check_feet_air_time_reward()
     check_local_linvel()
     check_fallen_threshold()
     check_pose_reward()
-    check_gait_contact_gating()
-    check_feet_height_reward()
-    check_feet_clearance_stance_mask()
     check_total_mass()
     check_servo_model()
     check_foot_symmetry()

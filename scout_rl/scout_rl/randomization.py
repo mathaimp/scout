@@ -12,7 +12,6 @@ strength" randomization.
 """
 
 import jax
-import jax.numpy as jp
 from mujoco import mjx
 
 

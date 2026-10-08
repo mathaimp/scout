@@ -19,8 +19,6 @@ from scout_rl import randomization as rand_fn
 # Fixes for warp wierdness with cuda and numpy over 1.24
 np.bool = np.bool_
 
-# TODO: unused sensors (accelerometer, orientation)
-
 
 class ScoutEnv:
     def __init__(self, cfg: LocomotionConfig, n_envs: int = 4096):
@@ -89,11 +87,6 @@ class ScoutEnv:
 
         # look up IDs
         self._imu_site_id = self._mj_model.site("imu").id
-
-        self._foot_site_ids = jp.array(
-            [self._mj_model.site(name).id for name in C.FOOT_SITES]
-        )
-
         self._floor_geom_id = self._mj_model.geom("floor").id
 
         # sensor addresses
@@ -169,7 +162,6 @@ class ScoutEnv:
         yaw_integ = jp.zeros(())
         yaw_dfilt = jp.zeros(())
         cmd_smooth = jp.zeros(6)
-        filtered_action = jp.zeros(13)
 
         # build mjx data from the pre-allocated template
         data = self._reset_data.replace(qpos=qpos, qvel=qvel, ctrl=ctrl)
@@ -211,9 +203,6 @@ class ScoutEnv:
             "action_buffer": jp.zeros((2, 13)),
             "step": jp.zeros((), dtype=jp.int32),
             "gstep": jp.zeros((), dtype=jp.int32),
-            "feet_air_time": jp.zeros(C.NUM_FEET),
-            "swing_peak": jp.zeros(C.NUM_FEET),
-            "last_contact": jp.zeros(C.NUM_FEET, dtype=bool),
             "truncation": jp.zeros((), dtype=bool),
             # placeholder so info trees match for brax-style auto-reset
             "final_observation": observation,
@@ -397,23 +386,6 @@ class ScoutEnv:
             data, self._foot_force_idx, self._cfg.contact_threshold
         )
 
-        # update feet air time
-        # first_contact: foot just touched down this step
-        first_contact = (~state.info["last_contact"]) & foot_contacts.astype(bool)
-        # increment air time for feet in air, reset for feet on ground
-        feet_air_time = (
-            state.info["feet_air_time"] + self._cfg.control_dt
-        ) * ~foot_contacts.astype(bool)
-
-        # swing duration at the moment of touchdown: air time accumulated
-        # in previous steps plus the control step that just elapsed
-        # (feet_air_time above is already zeroed by this step's contact)
-        air_time_at_contact = state.info["feet_air_time"] + self._cfg.control_dt
-
-        # foot world-z and per-foot swing apex (peak height since liftoff)
-        foot_z = data.site_xpos[self._foot_site_ids][:, 2]
-        swing_peak = jp.maximum(state.info["swing_peak"], foot_z)
-
         # observation
         rng, cmd_rng, obs_rng, reset_rng = jax.random.split(state.info["rng"], 4)
         observation = obs_fn.get_obs(
@@ -471,27 +443,6 @@ class ScoutEnv:
             "ang_vel_xy": rew_fn.ang_vel_xy(gyro),
             "torques": rew_fn.torques(data),
             "action_rate": rew_fn.action_rate(action, state.info["last_action"]),
-            "joint_vel": rew_fn.joint_vel(data),
-            "feet_air_time": rew_fn.feet_air_time(
-                air_time_at_contact,
-                first_contact.astype(jp.float32),
-                state.info["command"],
-            ),
-            "gait_contact": rew_fn.gait_contact(
-                foot_contacts, phase, state.info["command"]
-            ),
-            "feet_clearance": rew_fn.feet_clearance(
-                foot_z,
-                data.sensordata[self._foot_linvel_idx],
-                foot_contacts,
-                self._cfg.max_foot_height,
-            ),
-            "feet_height": rew_fn.feet_height(
-                swing_peak,
-                first_contact.astype(jp.float32),
-                self._cfg.max_foot_height,
-                state.info["command"],
-            ),
             "feet_slip": rew_fn.feet_slip(data, foot_contacts, self._foot_linvel_idx),
             "joint_limits": rew_fn.joint_limits(
                 data, self._soft_lowers, self._soft_uppers
@@ -502,24 +453,17 @@ class ScoutEnv:
             "termination": rew_fn.termination(done),
         }
 
-        # weight and sum rewards. Gait-shaping terms ramp with the
-        # curriculum so t=0 is exactly the v2 landscape. Only_positive_
-        # rewards (legged_gym / playground convention): the per-step total
-        # is floored at zero, so a failing policy can never profit by
-        # ending its episode — death's cost is the forfeited future
-        # reward flow, not a fine
-        weights = dict(self._cfg.reward_weights)
-        for ramped in ("feet_clearance", "feet_height"):
-            weights[ramped] = weights.get(ramped, 0.0) * s
+        # weight and sum rewards. Only-positive rewards (legged_gym /
+        # playground convention): the per-step total is floored at zero,
+        # so a failing policy can never profit by ending its episode —
+        # death's cost is the forfeited future reward flow, not a fine
+        weights = self._cfg.reward_weights
 
         reward = jp.clip(
             sum(weights.get(k, 0.0) * v for k, v in rewards.items())
             * self._cfg.control_dt,
             0.0,
         )
-
-        # reset swing apex for feet that touched down this step
-        swing_peak = swing_peak * ~foot_contacts.astype(bool)
 
         # update step counter, check episode end, resample command
         step = state.info["step"] + 1
@@ -551,9 +495,6 @@ class ScoutEnv:
             "action_buffer": action_buffer,
             "step": step,
             "gstep": gstep,
-            "feet_air_time": feet_air_time,
-            "swing_peak": swing_peak,
-            "last_contact": foot_contacts.astype(bool),
             "truncation": truncation,
             "final_observation": observation,
             # instrumentation (swapped to zeros on terminal steps by auto-reset)

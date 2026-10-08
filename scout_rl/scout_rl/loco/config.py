@@ -125,5 +125,10 @@ class PPOConfig:
     est_hidden: tuple = (256, 128)
     seed: int = 0
     log_every: int = 10  # iterations
+    # Weights & Biases: online (live dashboard), offline (sync later with
+    # `wandb sync <logdir>/wandb/offline-run-*`), or disabled
+    wandb_project: str = "scout_rl"
+    wandb_entity: str = ""  # empty -> your default entity
+    wandb_mode: str = "online"
     ckpt_every: int = 200
     logdir: str = ""

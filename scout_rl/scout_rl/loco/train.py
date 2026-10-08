@@ -1,6 +1,10 @@
 """PPO for the Phase-2 locomotion env (asymmetric actor-critic + estimator).
 
     python -m scout_rl.loco.train --logdir logs/loco_v1 [--steps 200000000]
+        [--wandb-mode online|offline|disabled] [--wandb-project scout_rl]
+
+Metrics stream live to Weights & Biases (run name = logdir name); the
+console prints a summary line every log_every iterations.
 
 rsl_rl-style PPO: adaptive learning rate from the KL of each minibatch,
 clipped value loss, time-out bootstrapping from the final critic obs.
@@ -28,18 +32,40 @@ from scout_rl.loco.env import LocoEnv
 LOG_2PI = float(np.log(2.0 * np.pi))
 
 
-class TBWriter:
-    def __init__(self, logdir):
-        from tensorboard.compat.proto.event_pb2 import Event
-        from tensorboard.compat.proto.summary_pb2 import Summary
-        from tensorboard.summary.writer.event_file_writer import EventFileWriter
+# metric -> dashboard section ("rew/*" per-term rewards keep their prefix)
+_SECTIONS = {
+    "reward": "env", "done_rate": "env", "trunc_rate": "env", "ends": "env",
+    "track_lin": "env", "value": "ppo", "std": "ppo", "pg": "ppo", "v_loss": "ppo",
+    "entropy": "ppo", "est_loss": "ppo", "kl": "ppo", "clip_frac": "ppo",
+    "loss": "ppo", "grad_norm": "ppo", "lr": "ppo", "sps": "perf",
+}
 
-        self._E, self._S, self._w = Event, Summary, EventFileWriter(logdir)
 
-    def scalars(self, step, kv):
-        vals = [self._S.Value(tag=k, simple_value=float(v)) for k, v in kv.items()]
-        self._w.add_event(self._E(wall_time=time.time(), step=step, summary=self._S(value=vals)))
-        self._w.flush()
+class WandbLogger:
+    """Streams training metrics to Weights & Biases, live during training."""
+
+    def __init__(self, cfg: LocoConfig, ppo: PPOConfig):
+        import wandb
+
+        self._wandb = wandb
+        wandb.init(
+            project=ppo.wandb_project,
+            entity=ppo.wandb_entity or None,
+            name=os.path.basename(os.path.normpath(ppo.logdir)),
+            dir=ppo.logdir,
+            mode=ppo.wandb_mode,
+            config={"loco": asdict(cfg), "ppo": asdict(ppo)},
+        )
+        if wandb.run is not None and ppo.wandb_mode == "online":
+            print(f"wandb: {wandb.run.url}", flush=True)
+
+    def log(self, step, metrics):
+        named = {k if "/" in k else f"{_SECTIONS.get(k, 'misc')}/{k}": v
+                 for k, v in metrics.items()}
+        self._wandb.log(named, step=step)
+
+    def finish(self, ok=True):
+        self._wandb.finish(exit_code=0 if ok else 1)
 
 
 def log_prob(a, mean, log_std):
@@ -51,7 +77,7 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
     os.makedirs(ppo.logdir, exist_ok=True)
     with open(os.path.join(ppo.logdir, "config.json"), "w") as f:
         json.dump({"loco": asdict(cfg), "ppo": asdict(ppo)}, f, indent=1, default=str)
-    writer = TBWriter(ppo.logdir)
+    logger = WandbLogger(cfg, ppo)
 
     n, T = ppo.n_envs, ppo.unroll
     env = LocoEnv(cfg, n)
@@ -205,25 +231,29 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
           f"(obs {env.obs_size}, critic {env.critic_size}, action {env.action_size})", flush=True)
     print("compiling (a few minutes)...", flush=True)
     t0 = last = time.time()
-    for it in range(iters):
-        params, opt_state, norm, state, rng, m = iteration(params, opt_state, norm, state, rng)
-        steps = (it + 1) * T * n
-        if it % ppo.log_every == 0 or it == iters - 1:
-            m = {k: float(v) for k, v in jax.device_get(m).items()}
-            now = time.time()
-            sps = (ppo.log_every * T * n) / (now - last) if it else 0.0
-            last = now
-            m["sps"] = sps
-            writer.scalars(steps, m)
-            print(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {sps:7.0f}  rew {m['reward']:.4f}  "
-                  f"done {m['done_rate']:.4f}  track {m['rew/track_lin']/ (cfg.rewards['track_lin']*env.dt):.3f}  "
-                  f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
-                  f"est {m['est_loss']:.4f}", flush=True)
-        if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
-            nets.save(os.path.join(ppo.logdir, f"ckpt_{steps}.npz"), params, norm,
-                      {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})
-    print(f"done in {(time.time() - t0)/60:.1f} min", flush=True)
-
+    ok = False
+    try:
+        for it in range(iters):
+            params, opt_state, norm, state, rng, m = iteration(params, opt_state, norm, state, rng)
+            steps = (it + 1) * T * n
+            if it % ppo.log_every == 0 or it == iters - 1:
+                m = {k: float(v) for k, v in jax.device_get(m).items()}
+                now = time.time()
+                m["sps"] = (ppo.log_every * T * n) / (now - last) if it else 0.0
+                m["track_lin"] = m["rew/track_lin"] / (cfg.rewards["track_lin"] * env.dt)
+                last = now
+                logger.log(steps, m)
+                print(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {m['sps']:7.0f}  rew {m['reward']:.4f}  "
+                      f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
+                      f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
+                      f"est {m['est_loss']:.4f}", flush=True)
+            if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
+                nets.save(os.path.join(ppo.logdir, f"ckpt_{steps}.npz"), params, norm,
+                          {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})
+        print(f"done in {(time.time() - t0)/60:.1f} min", flush=True)
+        ok = True
+    finally:
+        logger.finish(ok)  # crashed / interrupted runs show as failed in wandb
 
 def main():
     p = argparse.ArgumentParser()
@@ -231,9 +261,15 @@ def main():
     p.add_argument("--steps", type=int, default=PPOConfig.total_steps)
     p.add_argument("--envs", type=int, default=PPOConfig.n_envs)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--wandb-mode", choices=["online", "offline", "disabled"],
+                   default=PPOConfig.wandb_mode)
+    p.add_argument("--wandb-project", default=PPOConfig.wandb_project)
+    p.add_argument("--wandb-entity", default=PPOConfig.wandb_entity)
     args = p.parse_args()
     logdir = args.logdir or os.path.join("logs", time.strftime("loco_%Y%m%d_%H%M%S"))
-    ppo = replace(PPOConfig(), logdir=logdir, total_steps=args.steps, n_envs=args.envs, seed=args.seed)
+    ppo = replace(PPOConfig(), logdir=logdir, total_steps=args.steps, n_envs=args.envs,
+                  seed=args.seed, wandb_mode=args.wandb_mode,
+                  wandb_project=args.wandb_project, wandb_entity=args.wandb_entity)
     train(LocoConfig(), ppo)
 
 

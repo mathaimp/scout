@@ -106,7 +106,14 @@ class DomainConfig:
     """
 
     # contact
-    floor_friction_range: tuple = (0.4, 1.2)  # sliding mu (floor has priority)
+    # sliding mu (floor has priority). loco_v5 trained on 0.4-1.5 (+ the foot
+    # contact range below and 0.5 m/s pushes): it narrowly failed the v2
+    # on-par bar and barely helped soft+grippy feet -> v2 values kept
+    # (docs/06_stress.md)
+    floor_friction_range: tuple = (0.4, 1.2)
+    # foot contact stiffness multiplier, sampled log-uniform (soft rubber ..
+    # hard plastic); v5 used (0.5, 2.0); (1, 1) = authored feet only
+    foot_contact_scale_range: tuple = (1.0, 1.0)
 
     # body (nominal masses kept — only perturbed around them)
     mass_scale_range: tuple = (0.9, 1.1)  # all links, multiplicative
@@ -146,7 +153,7 @@ class DomainConfig:
 
     # external pushes (base velocity kicks, legged_gym style)
     push_interval_s: float = 4.0  # mean time between pushes
-    push_vel_range: float = 0.3  # m/s, max xy kick
+    push_vel_range: float = 0.3  # m/s, max xy kick (v5 tried 0.5: no measurable gain)
 
 
 @dataclass(frozen=True)

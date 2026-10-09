@@ -1,6 +1,6 @@
 """Phase-2 locomotion config: gait generator, commands, rewards, PPO."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from scout_rl.sim.config import SimConfig
 
@@ -135,3 +135,12 @@ class PPOConfig:
     wandb_mode: str = "online"
     ckpt_every: int = 200
     logdir: str = ""
+
+
+def v2_conditions(cfg: LocoConfig) -> LocoConfig:
+    """The randomization loco_v2 was trained under (floor mu 0.4-1.2, fixed
+    foot contact, pushes 0.3 m/s): the "normal controls" bar that any new
+    policy must match (evaluate --v2-conditions)."""
+    dom = replace(cfg.sim.domain, floor_friction_range=(0.4, 1.2),
+                  foot_contact_scale_range=(1.0, 1.0), push_vel_range=0.3)
+    return replace(cfg, sim=replace(cfg.sim, domain=dom))

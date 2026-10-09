@@ -182,9 +182,15 @@ def main():
     p.add_argument("--open-loop", action="store_true")
     p.add_argument("--per-cmd", type=int, default=32)
     p.add_argument("--nominal", action="store_true", help="no randomization/pushes")
+    p.add_argument("--v2-conditions", action="store_true",
+                   help="evaluate under loco_v2's training randomization (the normal-controls bar)")
     args = p.parse_args()
 
     cfg = LocoConfig()
+    if args.v2_conditions:
+        from scout_rl.loco.config import v2_conditions
+
+        cfg = v2_conditions(cfg)
     if args.nominal:
         cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
     if args.open_loop:

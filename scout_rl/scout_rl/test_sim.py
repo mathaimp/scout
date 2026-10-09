@@ -78,7 +78,14 @@ def check_delay_buffer():
     # fresh buffer reads the initial target at any delay (no transient)
     buf = servo_fn.init_target_buffer(jp.full(2, 0.7), 10)
     assert float(servo_fn.delayed_target(buf, jp.array(10))[0]) == np.float32(0.7)
-    print("delay buffer check ok")
+    # in-order delivery: delay drops at once, grows <= 1 step per step
+    d = jp.array(10)
+    seq = []
+    for target in (10, 15, 15, 15, 12, 4, 4):
+        d = servo_fn.next_delay(d, jp.array(target))
+        seq.append(int(d))
+    assert seq == [10, 11, 12, 13, 12, 4, 4], seq
+    print("delay buffer check ok (incl. in-order jitter rule)")
 
 
 def check_servo_law():
@@ -100,7 +107,17 @@ def check_servo_law():
     # goal is clipped at the joint stop
     t = servo_fn.servo_torque(jp.full(1, 5.0), jp.full(1, 1.0), deadband=0.0, offset=z, **kw)
     assert float(t[0]) == 0.0, t
-    print("servo law check ok: deadband, saturation, offset, joint-stop clip")
+    # per-joint stall (weak / limp servo): each joint saturates at its own limit
+    stall = 3.0 * jp.array([1.0, 0.5, 0.0])
+    t = servo_fn.servo_torque(jp.full(3, 0.5), jp.zeros(3), kp=40.0, stall=stall, deadband=0.0,
+                              offset=jp.zeros(3), lower=jp.full(3, -1.0), upper=jp.full(3, 1.0))
+    assert jp.allclose(t, jp.array([3.0, 1.5, 0.0])), t
+    # voltage sag: proportional to the mean fraction of stall used, clipped to [0, 1]
+    st3 = jp.full(3, 3.0)
+    assert np.isclose(float(servo_fn.sagged_voltage(7.4, 1.0, jp.zeros(3), st3)), 7.4)
+    assert np.isclose(float(servo_fn.sagged_voltage(7.4, 1.0, jp.array([3.0, -1.5, 0.0]), st3)), 6.9)
+    assert np.isclose(float(servo_fn.sagged_voltage(7.4, 1.0, jp.full(3, 9.0), st3)), 6.4)
+    print("servo law check ok: deadband, saturation, offset, joint-stop clip, per-joint strength, sag")
 
 
 def check_servo_speed_cpu():
@@ -236,6 +253,10 @@ def check_domain_sampling():
     within("voltage", *dr.voltage_range)
     within("deadband", *dr.deadband_range)
     within("joint_offset", -dr.joint_offset_range, dr.joint_offset_range)
+    within("foot_contact_scale", *dr.foot_contact_scale_range)
+    fcs = np.asarray(draws["foot_contact_scale"])
+    geo_mid = np.sqrt(dr.foot_contact_scale_range[0] * dr.foot_contact_scale_range[1])
+    assert abs(np.median(fcs) / geo_mid - 1.0) < 0.05, np.median(fcs)  # log-uniform
     lo, hi = cfg.steps(dr.action_delay_range_s[0]), cfg.steps(dr.action_delay_range_s[1])
     delays = np.asarray(draws["action_delay"])
     assert delays.min() == lo and delays.max() == hi, (delays.min(), delays.max())
@@ -354,6 +375,112 @@ def check_mjx_friction_effect():
           f"on mu=0.2, {dx[1]*100:.2f} cm on mu=1.1")
 
 
+def check_mjx_limp_servo():
+    # domain joint_strength reaches the servo law: a limp joint outputs no
+    # torque while the rest hold the robot up
+    from scout_rl.sim.core import Sim
+
+    cfg = SimConfig(randomize=False, pushes=False)
+    sim = Sim(cfg, n_envs=1)
+    step = jax.jit(sim.step)
+    st = sim.reset(jax.random.PRNGKey(0))
+    dom = dict(st.domain)
+    dom["joint_strength"] = jp.ones(12).at[2].set(0.0)  # FL knee limp
+    st = st._replace(domain=dom)
+    for i in range(50):
+        st = step(st, sim.stand_pose, jax.random.PRNGKey(i))
+    tau = np.asarray(st.torque)
+    assert tau[2] == 0.0 and np.abs(tau[5]) > 0.05, tau  # FL knee 0, FR knee loaded
+    print(f"MJX limp-servo check ok: FL knee torque 0, FR knee {tau[5]:+.2f} N·m")
+
+
+def check_mjx_jitter_drops():
+    # all packets lost -> the servo never sees the new command; 20 ms jitter
+    # -> the step response lands within [delay, delay + jitter]
+    from scout_rl.sim.core import Sim
+
+    cfg = SimConfig(control_dt=0.002, randomize=False, pushes=False)
+    sim = Sim(cfg, n_envs=3)
+    step = jax.jit(jax.vmap(sim.step))
+    st = jax.vmap(sim.reset)(jax.random.split(jax.random.PRNGKey(0), 3))
+    dom = dict(st.domain)
+    dom["drop_prob"] = jp.array([0.0, 1.0, 0.0])
+    dom["delay_jitter"] = jp.array([0, 0, cfg.steps(0.020)], jp.int32)
+    st = st._replace(domain=dom)
+    stand = jp.broadcast_to(sim.stand_pose, (3, 12))
+    seen_delays = set()
+    for i in range(500):  # settle (identical while the command is unchanged)
+        st = step(st, stand, jax.random.split(jax.random.PRNGKey(10_000 + i), 3))
+        seen_delays.add(int(st.delay[2]))
+    base = np.asarray(st.torque[:, 1])
+    delay0 = cfg.steps(cfg.nominal_action_delay_s)
+    assert min(seen_delays) >= delay0 and max(seen_delays) <= delay0 + cfg.steps(0.020), seen_delays
+    assert len(seen_delays) > 3, seen_delays  # jitter actually varies the delay
+    first = [None, None, None]
+    delay = cfg.steps(cfg.nominal_action_delay_s)
+    for k in range(delay + cfg.steps(0.020) + 10):
+        st = step(st, stand.at[:, 1].add(0.3), jax.random.split(jax.random.PRNGKey(100 + k), 3))
+        for i in range(3):
+            if first[i] is None and abs(float(st.torque[i, 1]) - base[i]) > 0.5:
+                first[i] = k
+    assert first[0] == delay, first
+    assert first[1] is None, first  # every packet dropped: never responds
+    assert delay <= first[2] <= delay + cfg.steps(0.020), first
+    print(f"MJX jitter/drop check ok: response at {first[0]} steps nominal, never with all "
+          f"packets dropped, {first[2]} steps with 0-20 ms jitter (delays seen "
+          f"{min(seen_delays)}-{max(seen_delays)} steps)")
+
+
+def check_mjx_voltage_sag():
+    # a large step command saturates the servo: with no sag it reaches the
+    # 7.4 V stall (3.43 N·m); with extreme sag the bus collapses toward the
+    # 4.0 V floor and the torque caps lower
+    from scout_rl.sim.core import Sim
+
+    cfg = SimConfig(randomize=False, pushes=False)
+    sim = Sim(cfg, n_envs=2)
+    step = jax.jit(jax.vmap(sim.step))
+    st = jax.vmap(sim.reset)(jax.random.split(jax.random.PRNGKey(0), 2))
+    dom = dict(st.domain)
+    dom["voltage_sag"] = jp.array([0.0, 20.0])
+    st = st._replace(domain=dom)
+    stand = jp.broadcast_to(sim.stand_pose, (2, 12))
+    rngs = jax.random.split(jax.random.PRNGKey(1), 2)
+    for _ in range(50):
+        st = step(st, stand, rngs)
+    peak = np.zeros(2)
+    big = stand + 0.8  # every joint far from its target -> all saturate
+    for _ in range(10):
+        st = step(st, big, rngs)
+        peak = np.maximum(peak, np.abs(np.asarray(st.torque)).max(axis=1))
+    s = cfg.servo
+    assert np.isclose(peak[0], float(s.stall_torque_at(7.4)), atol=1e-3), peak
+    assert peak[1] < float(s.stall_torque_at(5.0)) and peak[1] >= float(s.stall_torque_at(4.0)) - 1e-3, peak
+    print(f"MJX voltage-sag check ok: peak torque {peak[0]:.2f} N·m without sag, {peak[1]:.2f} N·m "
+          f"with the bus collapsed (4.0 V floor: {float(s.stall_torque_at(4.0)):.2f})")
+
+
+def check_mjx_foot_contact():
+    # foot_contact_scale reaches Warp's contacts (via the FEET's solref, which
+    # Warp uses over the floor's): softer feet sink deeper, harder ones less
+    from scout_rl.sim.core import Sim
+
+    cfg = SimConfig(pushes=False)  # randomize=True: per-env model from the domain
+    sim = Sim(cfg, n_envs=3)
+    step = jax.jit(jax.vmap(sim.step))
+    st = jax.vmap(sim.reset)(jax.random.split(jax.random.PRNGKey(0), 3))
+    nom = dom_fn.nominal_domain(cfg)
+    dom = jax.tree_util.tree_map(lambda x: jp.stack([x, x, x]), nom)
+    dom["foot_contact_scale"] = jp.array([0.25, 1.0, 4.0])
+    st = st._replace(domain=dom)
+    for i in range(150):
+        st = step(st, jp.broadcast_to(sim.stand_pose, (3, 12)), jax.random.split(jax.random.PRNGKey(i), 3))
+    pen = 1000 * (0.019 - np.asarray(jax.vmap(sim.privileged)(st)["foot_height"]).mean(1))
+    assert pen[0] > 2 * pen[1] > 0 and pen[2] < pen[1], pen
+    print(f"MJX foot-contact check ok: stand penetration soft x0.25 {pen[0]:.2f} mm, "
+          f"nominal {pen[1]:.2f} mm, hard x4 {pen[2]:.2f} mm")
+
+
 def check_mjx_batch_stand():
     # full DR + pushes + 66-86 ms delay: a batch holding the stand pose
     # for 5 s must stay finite and (almost entirely) upright
@@ -412,6 +539,10 @@ def main():
     check_mjx_delay_response()
     check_mjx_cpu_parity()
     check_mjx_friction_effect()
+    check_mjx_limp_servo()
+    check_mjx_jitter_drops()
+    check_mjx_voltage_sag()
+    check_mjx_foot_contact()
     check_mjx_batch_stand()
     print("\nall sim checks passed")
 

@@ -74,6 +74,16 @@ SLUGGISH = {"gravity_alpha": _lag(0.030), "imu_delay": _steps(0.010),
             "compass_wander": 3 * DEG, "compass_noise": 1 * DEG, "compass_jump_rate": 0.05}
 
 
+def _one_weak(joint, strength):  # one servo weakened, the other 11 healthy
+    s = np.ones(12)
+    s[joint] = strength
+    return {"joint_strength": s}
+
+
+# joint order per leg [hip, upper, lower]; legs FL FR BL BR
+WEAK_JOINTS = {"FL hip": 0, "FL upper": 1, "FL knee": 2, "BL knee": 8}
+
+
 def _sweep(key, values, fmt, f=lambda v: v):
     return [(fmt.format(v), {key: f(v)}) for v in values]
 
@@ -111,6 +121,23 @@ GROUPS = {
               scen=[("nominal", {}), ("weak robot", WEAK), ("sluggish IMU", SLUGGISH),
                     ("weak + sluggish", {**WEAK, **SLUGGISH}),
                     ("strong & fast", {"voltage": 7.4, "kp_factor": 1.2, "action_delay": _steps(0.066)})]),
+    "D1": dict(desc="one weak / failing servo", cmds=A_CMDS, scen=[("nominal", {})] + [
+        (f"{name} {'limp' if s == 0 else f'{int(s * 100)}%'}", _one_weak(j, s))
+        for name, j in WEAK_JOINTS.items() for s in (0.7, 0.5, 0.3, 0.0)]),
+    "D2": dict(desc="delay jitter / dropped command packets", cmds=A_CMDS, scen=[("nominal", {})]
+               + _sweep("delay_jitter", [10, 20, 40], "jitter +0-{} ms", lambda ms: _steps(ms * MS))
+               + _sweep("drop_prob", [0.05, 0.10, 0.20], "drops {:.0%}")
+               + [("jitter 20 ms + drops 10%", {"delay_jitter": _steps(0.020), "drop_prob": 0.10}),
+                  ("jitter 40 ms + drops 20%", {"delay_jitter": _steps(0.040), "drop_prob": 0.20})]),
+    "D3": dict(desc="voltage sag under load", cmds=A_CMDS, scen=[("nominal", {})]
+               + _sweep("voltage_sag", [0.5, 1.0, 1.5, 2.0], "sag {} V @7.4")
+               + [("6.0 V + sag 1.0", {"voltage": 6.0, "voltage_sag": 1.0}),
+                  ("6.0 V + sag 1.5", {"voltage": 6.0, "voltage_sag": 1.5}),
+                  ("5.0 V + sag 1.0", {"voltage": 5.0, "voltage_sag": 1.0})]),
+    "D4": dict(desc="foot contact softness x floor friction", cmds=A_CMDS, scen=[("nominal", {})]
+               + [(f"{'soft' if s < 1 else 'hard'} x{s} mu {mu}", {"foot_contact_scale": s, "floor_friction": mu})
+                  for mu in (1.0, 1.5) for s in (0.25, 0.5, 2.0, 4.0)]
+               + [("authored mu 1.5", {"floor_friction": 1.5})]),
     "C": dict(desc="command extremes (60 s, training DR + pushes)", schedule=True, pushes=0.3,
               seconds=60.0, window=1.0),
 }

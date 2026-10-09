@@ -37,6 +37,7 @@ class SimState(NamedTuple):
     torque: jax.Array  # (12,) servo torque on the last physics step
     qacc_sq: jax.Array  # (12,) joint accel², mean over the last control period
     yaw_err: jax.Array  # (2,) compass error state [wander, jumps]
+    delay: jax.Array  # current transport delay (physics steps; varies with jitter)
     step: jax.Array  # control steps since reset
 
 
@@ -75,6 +76,9 @@ class Sim:
 
         # ids / addresses
         self.floor_geom_id = m.geom("floor").id
+        self.foot_geom_ids = jp.array([m.geom(n).id for n in ("fl_foot", "fr_foot", "bl_foot", "br_foot")])
+        # foot_contact_scale assumes direct-mode (negative) foot solref
+        assert (m.geom_solref[np.asarray(self.foot_geom_ids)] < 0).all(), "feet need solref=(-k,-b)"
         self.imu_site_id = m.site("imu").id
         self.foot_site_ids = jp.array([m.site(n).id for n in C.FOOT_SITES])
 
@@ -135,6 +139,7 @@ class Sim:
             torque=jp.zeros(C.NUM_JOINTS),
             qacc_sq=jp.zeros(C.NUM_JOINTS),
             yaw_err=jp.zeros(2),
+            delay=domain["action_delay"],
             step=jp.zeros((), jp.int32),
         )
 
@@ -143,7 +148,8 @@ class Sim:
         if not self.cfg.randomize:
             return self.mjx_model
         return dom_fn.apply_domain(
-            self.mjx_model, domain, self.cfg, floor_geom_id=self.floor_geom_id
+            self.mjx_model, domain, self.cfg, floor_geom_id=self.floor_geom_id,
+            foot_geom_ids=self.foot_geom_ids,
         )
 
     def _push(self, data: mjx.Data, rng: jax.Array) -> mjx.Data:
@@ -169,6 +175,11 @@ class Sim:
             target = jp.broadcast_to(target, (cfg.n_substeps, C.NUM_JOINTS))
 
         rng_push, rng_compass = jax.random.split(rng)
+        # comms: this period's delay target (jitter) and whether its packet
+        # is lost (fold_in keeps the push/compass random streams unchanged)
+        extra = jax.random.randint(jax.random.fold_in(rng, 11), (), 0, domain["delay_jitter"] + 1)
+        delay_target = jp.minimum(domain["action_delay"] + extra, self._max_act_delay)
+        drop = jax.random.bernoulli(jax.random.fold_in(rng, 12), domain["drop_prob"])
         data = state.data
         if cfg.pushes:
             data = self._push(data, rng_push)
@@ -179,14 +190,20 @@ class Sim:
         )
 
         def substep(carry, target):
-            data, buf, imu_buf, grav_filt = carry
+            data, buf, imu_buf, grav_filt, delay, tau_prev = carry
+            # voltage sag: this step's stall torque from the bus voltage under
+            # the previous step's load (identical to before when sag = 0)
+            stall_now = cfg.servo.stall_torque_at(servo_fn.sagged_voltage(
+                domain["voltage"], domain["voltage_sag"], tau_prev, stall * domain["joint_strength"]))
+            target = jp.where(drop, buf[0], target)  # lost packet: servo keeps the last one
             buf = servo_fn.push_target(buf, target)
-            seen = servo_fn.delayed_target(buf, domain["action_delay"])
+            delay = servo_fn.next_delay(delay, delay_target)
+            seen = servo_fn.delayed_target(buf, delay)
             tau = servo_fn.servo_torque(
                 seen,
                 data.qpos[C.QPOS_JOINT_START:],
                 kp,
-                stall,
+                stall_now * domain["joint_strength"],
                 domain["deadband"],
                 domain["joint_offset"],
                 self.joint_lower,
@@ -200,13 +217,13 @@ class Sim:
                 imu_fn.true_gravity(data, self.imu_site_id),
                 domain["gravity_alpha"],
             )
-            return (data, buf, imu_buf, grav_filt), (
+            return (data, buf, imu_buf, grav_filt, delay, tau), (
                 tau, jp.square(data.qacc[C.QVEL_JOINT_START:])
             )
 
-        (data, buf, imu_buf, grav_filt), (taus, qacc_sq) = jax.lax.scan(
+        (data, buf, imu_buf, grav_filt, delay, _), (taus, qacc_sq) = jax.lax.scan(
             substep,
-            (data, state.target_buf, state.imu_buf, state.grav_filt),
+            (data, state.target_buf, state.imu_buf, state.grav_filt, state.delay, state.torque),
             target,
         )
         return state._replace(
@@ -217,6 +234,7 @@ class Sim:
             torque=taus[-1],
             qacc_sq=jp.mean(qacc_sq, axis=0),
             yaw_err=yaw_err,
+            delay=delay,
             step=state.step + 1,
         )
 

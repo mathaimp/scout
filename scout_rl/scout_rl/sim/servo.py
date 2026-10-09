@@ -42,6 +42,24 @@ def delayed_target(buffer: jax.Array, delay_steps: jax.Array) -> jax.Array:
     return jax.lax.dynamic_index_in_dim(buffer, delay_steps, axis=0, keepdims=False)
 
 
+def next_delay(prev: jax.Array, target_delay: jax.Array) -> jax.Array:
+    """Transport delay this physics step, with in-order delivery (serial link).
+
+    The delay may drop at once (a packet arriving early), but grows by at
+    most one step per step: a late packet makes the servo wait on its old
+    target, it never jumps back to an even older one.
+    """
+    return jp.minimum(target_delay, prev + 1)
+
+
+def sagged_voltage(voltage, sag, tau_prev, stall_prev):
+    """Bus voltage under load: drops by `sag` volts when every servo is at
+    stall (battery + wiring resistance), proportionally to the mean fraction
+    of stall torque the servos used on the previous physics step."""
+    load = jp.mean(jp.abs(tau_prev) / jp.maximum(stall_prev, 1e-6))
+    return voltage - sag * jp.clip(load, 0.0, 1.0)
+
+
 def dead_zone(err: jax.Array, width: jax.Array) -> jax.Array:
     """Zero inside ±width, linear outside (continuous at the edges)."""
     return jp.sign(err) * jp.maximum(jp.abs(err) - width, 0.0)

@@ -202,7 +202,31 @@ def check_stress_scenarios():
     tw = labels.index("twitchy 0.2s")
     assert not np.allclose(sched[0, tw], sched[0, tw + 1]) and np.allclose(sched[0, tw], sched[9, tw])
     assert hold[labels.index("straight 60s hdg")] and not hold[r]
-    print(f"stress scenario check ok: {len(S.GROUPS)} groups; overrides, buffers, schedules")
+    # D1: exactly one weakened joint per scenario, at the named strength
+    labels, _, _, dom = S.build_constant(S.GROUPS["D1"], S.group_config(S.GROUPS["D1"]), per=1)
+    js = np.asarray(dom["joint_strength"])
+    k = labels.index("BL knee limp | back .3")
+    assert js[k, 8] == 0.0 and np.sum(js[k] != 1.0) == 1
+    k = labels.index("FL upper 50% | stand")
+    assert np.isclose(js[k, 1], 0.5) and np.sum(js[k] != 1.0) == 1
+    assert np.all(js[labels.index("nominal | stand")] == 1.0)
+    # D2: jitter in physics steps, drops as probability; combined scenario sets both
+    labels, _, _, dom = S.build_constant(S.GROUPS["D2"], S.group_config(S.GROUPS["D2"]), per=1)
+    k = labels.index("jitter 40 ms + drops 20% | fwd .5 hdg")
+    assert int(dom["delay_jitter"][k]) == 20 and np.isclose(float(dom["drop_prob"][k]), 0.2)
+    assert dom["delay_jitter"].dtype == jp.int32
+    cfg = S.group_config(S.GROUPS["D2"]).sim
+    assert cfg.steps(cfg.nominal_action_delay_s) + 20 <= cfg.max_action_delay_steps  # buffer fits
+    labels, _, _, dom = S.build_constant(S.GROUPS["D3"], S.group_config(S.GROUPS["D3"]), per=1)
+    k = labels.index("6.0 V + sag 1.5 | yaw .5")
+    assert np.isclose(float(dom["voltage"][k]), 6.0) and np.isclose(float(dom["voltage_sag"][k]), 1.5)
+    assert float(dom["voltage_sag"][labels.index("nominal | stand")]) == 0.0
+    labels, _, _, dom = S.build_constant(S.GROUPS["D4"], S.group_config(S.GROUPS["D4"]), per=1)
+    k = labels.index("soft x0.25 mu 1.5 | left .25")
+    assert np.isclose(float(dom["foot_contact_scale"][k]), 0.25) and np.isclose(float(dom["floor_friction"][k]), 1.5)
+    assert np.isclose(float(dom["foot_contact_scale"][labels.index("authored mu 1.5 | stand")]), 1.0)
+    print(f"stress scenario check ok: {len(S.GROUPS)} groups; overrides, buffers, schedules, weak servo, "
+          f"comms, sag, contact")
 
 
 def gpu_available() -> bool:

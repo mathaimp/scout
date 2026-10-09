@@ -80,7 +80,8 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
     st = pin(reset(jax.random.split(jax.random.PRNGKey(seed), n)), 0, True)
     fallen = jp.zeros(n, bool)
     t_fall = jp.full(n, jp.nan)
-    keys = ("vx", "vy", "wz", "qacc", "rp", "vz", "slip", "err_lin", "err_wz", "cnt")
+    keys = ("vx", "vy", "wz", "qacc", "rp", "vz", "slip", "err_lin", "err_wz",
+            "err_raw_lin", "err_raw_wz", "cnt")
     acc = {k: jp.zeros(n) for k in keys}
     for t in range(steps - 1):  # stop before the episode's time-out reset
         st = pin(step(st, act(st.obs["actor"])), t + 1, False)
@@ -95,12 +96,15 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
             slip = jp.sum(contact * jp.linalg.norm(p["foot_vel"][..., :2], axis=-1), -1) / \
                 jp.maximum(jp.sum(contact, -1), 1.0)
             cmd_s = st.info["cmd_s"]  # the (ramped) command the env actually applied
+            raw = st.info["cmd"]  # the stick command before ramping (responsiveness)
             for k, val in (("vx", v[:, 0]), ("vy", v[:, 1]), ("wz", w[:, 2]),
                            ("qacc", jp.mean(st.sim.qacc_sq, -1)),
                            ("rp", jp.sum(jp.square(w[:, :2]), -1)), ("vz", jp.square(v[:, 2])),
                            ("slip", slip),
                            ("err_lin", jp.sum(jp.square(v[:, :2] - cmd_s[:, :2]), -1)),
-                           ("err_wz", jp.square(w[:, 2] - cmd_s[:, 2])), ("cnt", jp.ones(n))):
+                           ("err_wz", jp.square(w[:, 2] - cmd_s[:, 2])),
+                           ("err_raw_lin", jp.sum(jp.square(v[:, :2] - raw[:, :2]), -1)),
+                           ("err_raw_wz", jp.square(w[:, 2] - raw[:, 2])), ("cnt", jp.ones(n))):
                 acc[k] = acc[k] + ok * val
     out = {k: np.asarray(v) / np.maximum(np.asarray(acc["cnt"]), 1) for k, v in acc.items()}
     out["fallen"] = np.asarray(fallen)
@@ -129,6 +133,7 @@ def summarize(m, labels, cmds):
             vx=v[0], vy=v[1], wz=v[2],
             yaw=m["yaw"][alive].mean() if alive.any() and const and c[2] == 0 else np.nan,
             err_lin=np.sqrt(g("err_lin")), err_wz=np.sqrt(g("err_wz")),
+            err_raw_lin=np.sqrt(g("err_raw_lin")), err_raw_wz=np.sqrt(g("err_raw_wz")),
             qacc=np.sqrt(g("qacc")), rp=np.sqrt(g("rp")), vz=np.sqrt(g("vz")), slip=g("slip"),
         ))
     return rows

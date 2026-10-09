@@ -114,6 +114,8 @@ GROUPS = {
     "C": dict(desc="command extremes (60 s, training DR + pushes)", schedule=True, pushes=0.3,
               seconds=60.0, window=1.0),
 }
+for v in (1.0, 0.25):  # command shaping variants (absolute ramp_v m/s^2; ramp_wz = 2x)
+    GROUPS[f"C_ramp{v}"] = dict(GROUPS["C"], desc=f"command extremes, ramp {v} m/s^2", ramp=v)
 for v in (0.3, 0.5, 0.8, 1.0):  # push magnitude is static config -> one group each
     GROUPS[f"A8_{v}"] = dict(desc=f"pushes ±{v} m/s", cmds=A_CMDS, scen=[(f"push {v}", {})], pushes=v)
 
@@ -124,6 +126,8 @@ C_SCHEDULES = ["reversal ±", "stop-go 1s", "fwd.6+yaw.8", "left.3+yaw.8", "fwd.
 # ------------------------------------------------------------------ build
 def group_config(g):
     cfg = LocoConfig()
+    if "ramp" in g:  # joystick shaping is identical on the robot -> a pure config knob
+        cfg = replace(cfg, cmd=replace(cfg.cmd, ramp_v=g["ramp"], ramp_wz=2.0 * g["ramp"]))
     sim = cfg.sim
     if g.get("schedule"):  # C: keep training randomization
         dom = replace(sim.domain, push_vel_range=g.get("pushes", 0.3))
@@ -208,6 +212,7 @@ def aggregate(rows, scen_names):
                 not np.isnan(r["t_fall"]) for r in rs) else float("nan"),
             track=nm("track", [r for r in walk if not np.isnan(r["track"])]),
             yaw_hold=nm("yaw", hdg), err_lin=nm("err_lin", walk), err_wz=nm("err_wz", walk),
+            err_raw_lin=nm("err_raw_lin", walk), err_raw_wz=nm("err_raw_wz", walk),
             qacc=nm("qacc", walk), rp=nm("rp", walk), vz=nm("vz", walk), slip=nm("slip", walk),
             stand_rp=nm("rp", stand),
         ))
@@ -216,6 +221,7 @@ def aggregate(rows, scen_names):
 
 COLS = [("fall", "fall%", "{:5.1f}"), ("t_fall", "t_fall", "{:5.1f}"), ("track", "track", "{:5.2f}"),
         ("yaw_hold", "hdg°", "{:5.1f}"), ("err_lin", "e_lin", "{:5.2f}"), ("err_wz", "e_wz", "{:5.2f}"),
+        ("err_raw_lin", "eraw_lin", "{:5.2f}"), ("err_raw_wz", "eraw_wz", "{:5.2f}"),
         ("rp", "rp", "{:5.2f}"), ("qacc", "qacc", "{:5.0f}"), ("slip", "slip", "{:5.3f}"),
         ("stand_rp", "standrp", "{:5.3f}")]
 

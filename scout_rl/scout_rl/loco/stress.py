@@ -141,7 +141,7 @@ GROUPS = {
     "C": dict(desc="command extremes (60 s, training DR + pushes)", schedule=True, pushes=0.3,
               seconds=60.0, window=1.0),
 }
-for v in (1.0, 0.25):  # command shaping variants (absolute ramp_v m/s^2; ramp_wz = 2x)
+for v in (0.5, 0.25):  # command shaping variants (absolute ramp_v m/s^2; ramp_wz = 2x)
     GROUPS[f"C_ramp{v}"] = dict(GROUPS["C"], desc=f"command extremes, ramp {v} m/s^2", ramp=v)
 for v in (0.3, 0.5, 0.8, 1.0):  # push magnitude is static config -> one group each
     GROUPS[f"A8_{v}"] = dict(desc=f"pushes ±{v} m/s", cmds=A_CMDS, scen=[(f"push {v}", {})], pushes=v)

@@ -53,12 +53,12 @@ class CommandConfig:
     heading_jump: float = 0.1  # rad, one-step compass jump -> re-latch
     heading_offset: float = 0.2  # rad, initial error after latching (disturbance)
     # rate limits on the command the gait/policy see (joystick shaping,
-    # identical on the robot). Halved from 1.0 / 2.0 after the stress test:
-    # loco_v2 wobble -43% (stop-go) / -33% (twitchy stick), tracking of the
-    # raw stick equal or better, normal-control eval unchanged; cost: a full
-    # forward->backward reversal takes ~2 s instead of ~1 s (docs/06_stress.md)
-    ramp_v: float = 0.5  # m/s^2
-    ramp_wz: float = 1.0  # rad/s^2
+    # identical on the robot). loco_v2's training values. 0.5 / 1.0 was the
+    # default from 71e515e (less stop-go / twitchy-stick wobble when v2 was
+    # evaluated with it, docs/06_stress.md); loco_v6_16k trained with it,
+    # reverted so training stays at v2 conditions (stress group C_ramp0.5)
+    ramp_v: float = 1.0  # m/s^2
+    ramp_wz: float = 2.0  # rad/s^2
 
 
 # reward weights (per second; multiplied by control_dt in the env)

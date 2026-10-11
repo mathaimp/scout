@@ -1,17 +1,36 @@
 <?xml version="1.0"?>
 <robot name="scout" xmlns:xacro="http://www.ros.org/wiki/xacro">
+<!--
+  Reference model: scout_rl/scout_rl/assets/scout.xml (MJCF) is what the RL
+  policy trains on; this URDF follows it (geometry and masses from upstream
+  spot_mini_mini; hip inertial origin, joint limits and gear friction as in
+  the MJCF). Change the MJCF first, then mirror it here.
+
+  Generated files (regenerate after editing, from src/scout/):
+    xacro scout_description/urdf/scout.urdf.xacro -o scout_description/urdf/scout.urdf
+    xacro scout_description/urdf/scout.urdf.xacro pybullet:=true -o scout_description/urdf/scout_pybullet.urdf
+  pybullet:=true makes the main body the root link (an empty root would be a
+  fixed base in PyBullet) and drops the IMU and ros2_control blocks.
+-->
+
+  <xacro:arg name="pybullet" default="false"/>
+  <xacro:property name="pybullet" value="$(arg pybullet)"/>
 
   <!-- Include Macros -->
   <xacro:include filename="$(find scout_description)/urdf/scout_macro.xacro" />
   <xacro:include filename="$(find scout_description)/urdf/transmissions.xacro" />
-  <xacro:include filename="$(find scout_description)/urdf/accessories.urdf.xacro" />
+  <xacro:unless value="${pybullet}">
+    <xacro:include filename="$(find scout_description)/urdf/accessories.urdf.xacro" />
+  </xacro:unless>
 
   <!-- Robot description -->
   <!-- STATIC Links -->
-  <link name="base_link"/>
+  <xacro:unless value="${pybullet}">
+    <link name="base_link"/>
+  </xacro:unless>
 
   <!-- MAIN BODY -->
-  <xacro:mesh_link name="base_inertia"
+  <xacro:mesh_link name="${'base_link' if pybullet else 'base_inertia'}"
               origin_rpy="0 0 ${pi/2}" origin_xyz="-0.16 0.035 -0.045"
               i_rpy="0 0 0" i_xyz="0 0 0"
               mass="0.6"
@@ -120,7 +139,7 @@
   <!-- HIP -->
   <xacro:mesh_link name="front_left_hip"
               origin_rpy="0 0 ${pi/2}" origin_xyz="-0.25 -0.0044 -0.067"
-              i_rpy="0 0 0" i_xyz="0 0.075 0"
+              i_rpy="0 0 0" i_xyz="0.015 0.032 -0.010"
               mass="0.2"
               c_xyz="0.015 0.01 -0.01"
               length="0.05"
@@ -133,9 +152,9 @@
                     axis_xyz="1 0 0"
                     origin_rpy="0 0 0" origin_xyz="${0.2515-0.16} ${0.0044+0.035} ${0.067-0.045}"
                     parent="front_bracket" child="front_left_hip"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-1.04"
                     upper="1.04"/>
   <!-- UPPER LEG -->
@@ -154,9 +173,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="0.0015 0.045 -0.0087"
                     parent="front_left_hip" child="front_left_upper_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="${-pi/2}"
 
                     upper="2.59"/>
@@ -176,9 +195,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="-0.005 0.018 -0.109"
                     parent="front_left_upper_leg" child="front_left_lower_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-2.9"
                     upper="${pi/2}"/>
   <!-- FOOT -->
@@ -202,7 +221,7 @@
   <!-- HIP -->
   <xacro:mesh_link name="back_left_hip"
               origin_rpy="0 0 ${pi/2}" origin_xyz="-0.25 -0.0044 -0.067"
-              i_rpy="0 0 0" i_xyz="0 0.075 0"
+              i_rpy="0 0 0" i_xyz="0.015 0.032 -0.010"
               mass="0.2"
               c_xyz="0.015 0.01 -0.01"
               length="0.05"
@@ -216,9 +235,9 @@
                     axis_xyz="1 0 0"
                     origin_rpy="0 0 0" origin_xyz="${-0.2515+0.115} ${0.0044+0.035} ${0.067-0.045}"
                     parent="back_bracket" child="back_left_hip"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-1.04"
                     upper="1.04"/>
   <!-- UPPER LEG -->
@@ -238,9 +257,9 @@
 
                     origin_rpy="0 0 0" origin_xyz="0.0015 0.045 -0.0087"
                     parent="back_left_hip" child="back_left_upper_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="${-pi/2}"
                     upper="2.59"/>
   <!-- LOWER LEG -->
@@ -259,9 +278,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="-0.005 0.018 -0.109"
                     parent="back_left_upper_leg" child="back_left_lower_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-2.9"
                     upper="${pi/2}"/>
   <!-- FOOT -->
@@ -285,7 +304,7 @@
   <!-- HIP -->
   <xacro:mesh_link name="front_right_hip"
               origin_rpy="0 0 ${pi/2}" origin_xyz="-0.25 0.074 -0.067"
-              i_rpy="0 0 0" i_xyz="0 -0.075 0"
+              i_rpy="0 0 0" i_xyz="0.015 -0.032 -0.010"
               mass="0.2"
               c_xyz="0.015 ${-0.01} -0.01"
               length="0.05"
@@ -298,9 +317,9 @@
                     axis_xyz="1 0 0"
                     origin_rpy="0 0 0" origin_xyz="${0.2515-0.16} ${-(0.0044+0.035)} ${0.067-0.045}"
                     parent="front_bracket" child="front_right_hip"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-1.04"
                     upper="1.04"/>
   <!-- UPPER LEG -->
@@ -319,9 +338,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="0.0015 -0.045 -0.0087"
                     parent="front_right_hip" child="front_right_upper_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="${-pi/2}"
 
                     upper="2.59"/>
@@ -341,9 +360,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="-0.005 -0.018 -0.109"
                     parent="front_right_upper_leg" child="front_right_lower_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-2.9"
                     upper="${pi/2}"/>
   <!-- FOOT -->
@@ -367,7 +386,7 @@
   <!-- HIP -->
   <xacro:mesh_link name="back_right_hip"
               origin_rpy="0 0 ${pi/2}" origin_xyz="-0.25 0.074 -0.067"
-              i_rpy="0 0 0" i_xyz="0 -0.075 0"
+              i_rpy="0 0 0" i_xyz="0.015 -0.032 -0.010"
               mass="0.2"
               c_xyz="0.015 ${-0.01} -0.01"
               length="0.05"
@@ -380,9 +399,9 @@
                     axis_xyz="1 0 0"
                     origin_rpy="0 0 0" origin_xyz="${-0.2515+0.115} ${-(0.0044+0.035)} ${0.067-0.045}"
                     parent="back_bracket" child="back_right_hip"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-1.04"
                     upper="1.04"/>
   <!-- UPPER LEG -->
@@ -401,9 +420,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="0.0015 -0.045 -0.0087"
                     parent="back_right_hip" child="back_right_upper_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="${-pi/2}"
                     upper="2.59"/>
   <!-- LOWER LEG -->
@@ -422,9 +441,9 @@
                     axis_xyz="0 1 0"
                     origin_rpy="0 0 0" origin_xyz="-0.005 -0.018 -0.109"
                     parent="back_right_upper_leg" child="back_right_lower_leg"
-                    effort="4.0" velocity="4.0"
+                    effort="3.43" velocity="9.52"
                     damping="0.0"
-                    friction="0.0"
+                    friction="0.05"
                     lower="-2.9"
                     upper="${pi/2}"/>
   <!-- FOOT -->
@@ -447,9 +466,11 @@
 
 <!-- STATIC Joints -->
 <!-- FOOTPRINT TO MAIN BODY-->
+<xacro:unless value="${pybullet}">
 <xacro:frame_joint name="base_base" type="fixed"
                   origin_rpy="0 0 0" origin_xyz="0 0 0"
                   parent="base_link" child="base_inertia"/>
+</xacro:unless>
 <!-- MAIN BODY TO BATTERY -->
 <xacro:frame_joint name="base_battery" type="fixed"
                   origin_rpy="0 0 0" origin_xyz="-0.01 0 -0.0225"
@@ -479,6 +500,8 @@
                   origin_rpy="0 0 0" origin_xyz="0 0 0"
                   parent="base_link" child="back_bracket"/>
 
-  <xacro:include filename="$(find scout_description)/urdf/control.xacro" />
+  <xacro:unless value="${pybullet}">
+    <xacro:include filename="$(find scout_description)/urdf/control.xacro" />
+  </xacro:unless>
 
 </robot>

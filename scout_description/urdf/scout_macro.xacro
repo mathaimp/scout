@@ -18,7 +18,7 @@
       <parent link="${parent}" />
       <child link="${child}" />
       <limit effort="${effort}" velocity="${velocity}" lower="${lower}" upper="${upper}"/>
-      <joint_properties damping="${damping}" friction="${friction}" />
+      <dynamics damping="${damping}" friction="${friction}" />
     </joint>
   </xacro:macro>
 

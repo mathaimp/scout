@@ -20,7 +20,7 @@
   </collision>
   <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <mass value="0.1"/>
+      <mass value="0.001"/> <!-- sensor mass is part of the body; upstream value -->
       <inertia ixx="1e-09" ixy="0.0" ixz="0.0" iyy="1e-09" iyz="0.0" izz="1e-09"/>
   </inertial>
 
@@ -32,7 +32,22 @@
     <sensor name="imu_sensor" type="imu">
         <pose> 0 0 0 0 0 0 </pose>
         <always_on>1</always_on>
-        <update_rate>1</update_rate>
+        <update_rate>100</update_rate>
+        <imu>
+            <!-- BNO055 fused output rate and the sim's nominal noise
+                 (scout_rl/sim/config.py ImuConfig: gyro 0.02 rad/s,
+                 gravity 0.02 of g ~ 0.2 m/s^2) -->
+            <angular_velocity>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>0.02</stddev></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>0.02</stddev></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>0.02</stddev></noise></z>
+            </angular_velocity>
+            <linear_acceleration>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>0.2</stddev></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>0.2</stddev></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>0.2</stddev></noise></z>
+            </linear_acceleration>
+        </imu>
         <visualize>true</visualize>
         <topic>imu</topic>
         <gz_frame_id>imu_link</gz_frame_id>

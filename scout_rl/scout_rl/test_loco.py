@@ -264,6 +264,58 @@ def check_env():
           f"zero command holds the stand pose (max dq {dq:.1e})")
 
 
+def check_runtime_parity():
+    # the deployment runtime, fed only what the robot has (IMU gyro/gravity,
+    # compass yaw, stick command), must reproduce the training env's policy
+    # actions and joint targets step for step
+    from dataclasses import replace
+
+    from scout_rl.loco import networks as nets
+    from scout_rl.loco.config import LocoConfig, PPOConfig
+    from scout_rl.loco.env import LocoEnv
+    from scout_rl.loco.runtime import Runtime
+
+    cfg = LocoConfig()
+    cfg = replace(cfg, sim=replace(cfg.sim, pushes=False))
+    env = LocoEnv(cfg, 1)
+    params = nets.init_params(jax.random.PRNGKey(0), env.obs_size, env.critic_size,
+                              env.action_size, env.est_size, PPOConfig())
+    params["actor"][-1]["w"] = params["actor"][-1]["w"] * 30.0  # init head is ~0: make actions matter
+    norm = {"actor": nets.norm_init(env.obs_size), "critic": nets.norm_init(env.critic_size)}
+    policy = jax.jit(lambda o: nets.actor_forward(params, norm, o)[0])
+    reset, step = jax.jit(env.reset), jax.jit(env.step)
+
+    def stick(t):  # forward, turn while walking, sideways, stop
+        return np.array([0.4, 0.0, 0.0] if t < 60 else [0.3, 0.0, 0.5] if t < 100
+                        else [0.0, 0.25, 0.0] if t < 140 else [0.0, 0.0, 0.0], np.float32)
+
+    st = reset(jax.random.PRNGKey(7))
+    rt = Runtime(cfg=cfg, params=params, norm=norm)
+    now0 = np.asarray(st.obs["actor"]).reshape(cfg.history, -1)[-1]
+    rt.reset(now0[0:3], now0[3:6], st.info["yaw_meas"], phi=st.info["phi"])
+    err_a = err_q = 0.0
+    steps = 180
+    for t in range(steps):
+        info = dict(st.info)
+        info["cmd"] = jp.asarray(stick(t))
+        info["mode"] = jp.array(3, info["mode"].dtype)  # heading hold on
+        info["timer"] = jp.array(10**6, info["timer"].dtype)
+        if t == 0:
+            info["heading"] = info["yaw_meas"]  # latch on the compass, as the robot does
+        st = st._replace(info=info)
+        a_env = policy(st.obs["actor"])
+        nxt = step(st, a_env)
+        assert not bool(nxt.done), f"fell at step {t}; parity needs a standing robot"
+        now = np.asarray(st.obs["actor"]).reshape(cfg.history, -1)[-1]  # IMU at the period start
+        tg = rt.step(now[0:3], now[3:6], nxt.info["yaw_meas"], stick(t), hold=True)
+        err_a = max(err_a, float(np.abs(rt.action - np.asarray(a_env)).max()))
+        err_q = max(err_q, float(np.abs(tg[-1] - np.asarray(nxt.info["q_target"])).max()))
+        st = nxt
+    assert err_a < 1e-4 and err_q < 1e-4, (err_a, err_q)
+    print(f"runtime parity check ok: {steps} steps (walk, turn, sideways, stop, heading hold), "
+          f"max |action diff| {err_a:.1e}, max |target diff| {err_q:.1e} rad")
+
+
 def main():
     check_kinematics_exact()
     check_gait_continuity()
@@ -275,6 +327,7 @@ def main():
         print("\nno GPU visible to JAX — skipping env check")
         return
     check_env()
+    check_runtime_parity()
     print("\nall loco checks passed")
 
 

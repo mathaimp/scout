@@ -20,14 +20,11 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jp
 
-from scout_rl.loco import gait as gait_fn
 from scout_rl.loco import heading as heading_fn
-from scout_rl.loco import kinematics as kin
 from scout_rl.loco.config import LocoConfig
+from scout_rl.loco.controller import ACTION_SIZE, OBS_SIZE, Controller
 from scout_rl.sim.core import Sim, SimState
 
-ACTION_SIZE = 14  # [df, dh, 4 x (dx, dy, dz)]
-OBS_SIZE = 38
 EST_SIZE = 8
 FOOT_RADIUS = 0.019
 
@@ -45,20 +42,13 @@ class LocoEnv:
     def __init__(self, cfg: LocoConfig, n_envs: int):
         self.cfg = cfg
         self.sim = Sim(cfg.sim, n_envs)
-        m = self.sim.mj_model
-        self.geo = kin.geometry_from_model(m)
-
-        g = cfg.gait
-        self.q_stand = self.sim.stand_pose
-        self.feet0 = kin.legs_fk(self.q_stand, self.geo)  # (4, 3) base frame
-        self.r_xy = self.feet0[:, :2]
+        # robot-side pipeline (command shaping, heading hold, gait, IK, obs):
+        # shared verbatim with the deployment runtime
+        self.ctrl = Controller(cfg, self.sim.mj_model)
+        self.q_stand = self.ctrl.q_stand
+        self.feet0 = self.ctrl.feet0
         self.h_nom = float(-self.feet0[:, 2].mean() + FOOT_RADIUS)
-        self.offsets = jp.array(g.offsets)
-        self.res_scale = jp.array(g.res_scale)
-        self.alpha = cfg.sim.control_dt / (g.action_tau + cfg.sim.control_dt)
-        self.n_sub = cfg.sim.n_substeps
-        self.dt = cfg.sim.control_dt
-        self.dt_phys = cfg.sim.physics_dt
+        self.dt = self.ctrl.dt
 
         lo, hi = self.sim.joint_lower, self.sim.joint_upper
         c, r = (lo + hi) / 2, (hi - lo) / 2
@@ -92,12 +82,6 @@ class LocoEnv:
         return cmd, mode, offset, steps.astype(jp.int32)
 
     # -------------------------------------------------------------- obs
-    def _actor_obs(self, gyro, grav, cmd_s, phi, f, last_action, q_target):
-        g = self.cfg.gait
-        clock = jp.array([jp.sin(2 * jp.pi * phi), jp.cos(2 * jp.pi * phi)])
-        f_n = jp.array([f - g.f0 - 0.5])  # ~[-0.8, 1.4]
-        return jp.concatenate([gyro, grav, cmd_s, clock, f_n, last_action, q_target])
-
     def _critic_obs(self, actor_now, priv, info):
         d = priv["domain"]
         cfg = self.cfg.sim
@@ -150,8 +134,8 @@ class LocoEnv:
             "rewards": {k_: jp.zeros(()) for k_ in self.cfg.rewards},
             "final_critic": jp.zeros(self.critic_size),
         }
-        now = self._actor_obs(gyro, grav, info["cmd_s"], phi, self.cfg.gait.f0,
-                              zeros_a, self.q_stand)
+        now = self.ctrl.actor_obs(gyro, grav, info["cmd_s"], phi, self.cfg.gait.f0,
+                                  zeros_a, self.q_stand)
         hist = jp.tile(now, (self.cfg.history, 1))
         info["hist"] = hist
         critic = self._critic_obs(now, priv, info)
@@ -160,65 +144,21 @@ class LocoEnv:
         z = jp.zeros(())
         return LocoState(sim_state, obs, z, jp.zeros((), bool), jp.zeros((), bool), info)
 
-    # -------------------------------------------------------------- gait
-    def _targets(self, info, act_new, cmd_new, lvl_new):
-        """Per-substep joint targets, linearly interpolating everything the
-        policy/commands set at 50 Hz so the servo stream has no steps."""
-        g = self.cfg.gait
-        w = (jp.arange(1, self.n_sub + 1) / self.n_sub)[:, None]  # (n, 1)
-        acts = info["act_filt"] + w * (act_new - info["act_filt"])  # (n, 14)
-        cmds = info["cmd_s"] + w * (cmd_new - info["cmd_s"])  # (n, 3)
-        lvls = info["act_level"] + w[:, 0] * (lvl_new - info["act_level"])  # (n,)
-
-        speed = jp.linalg.norm(cmds[:, :2], axis=-1) + 0.15 * jp.abs(cmds[:, 2])
-        f = g.f0 + g.f_gain * speed + g.df_max * acts[:, 0]
-        phis = info["phi"] + jp.cumsum(f) * self.dt_phys
-        h = g.h0 * (1.0 + g.dh_frac * acts[:, 1]) * lvls
-        res = acts[:, 2:].reshape(-1, 4, 3) * self.res_scale
-
-        def one(phi, f_k, h_k, cmd_k, res_k):
-            d = gait_fn.stride_vectors(cmd_k, self.r_xy, g.duty / f_k)
-            off = gait_fn.foot_offsets(gait_fn.leg_phases(phi, self.offsets), d, h_k, g.duty)
-            return kin.legs_ik(self.feet0 + off + res_k, self.geo)
-
-        q = jax.vmap(one)(phis, f, h, cmds, res)
-        return q, jp.mod(phis[-1], 1.0), f[-1]
-
     # -------------------------------------------------------------- step
     def step(self, state: LocoState, action: jax.Array) -> LocoState:
-        cfg, g, info = self.cfg, self.cfg.gait, state.info
+        cfg, info = self.cfg, state.info
         rng, k_sim, k_imu, k_cmd, k_reset, k_yaw = jax.random.split(info["rng"], 6)
 
-        a = jp.clip(action, -1.0, 1.0)
-        act_new = info["act_filt"] + self.alpha * (a - info["act_filt"])
-
-        # command: heading hold on the compass yaw (mode 3), then the rate
-        # limit (joystick shaping) — both identical on the robot
-        cmd = info["cmd"]
+        # robot side: heading hold on the compass yaw, joystick shaping,
+        # action filter, gait activation, trot generator, IK
         yaw_meas = self.sim.measure_yaw(state.sim, k_yaw)
-        wz_hold, heading = heading_fn.hold_step(
-            info["heading"], yaw_meas, info["yaw_meas"], cmd[2],
-            jp.linalg.norm(cmd[:2]), cfg.cmd)
-        hold = info["mode"] == 3
-        cmd_eff = jp.where(hold, cmd.at[2].set(wz_hold), cmd)
-        heading = jp.where(hold, heading, info["heading"])
-        ramp = jp.array([cfg.cmd.ramp_v, cfg.cmd.ramp_v, cfg.cmd.ramp_wz]) * self.dt
-        cmd_s = info["cmd_s"] + jp.clip(cmd_eff - info["cmd_s"], -ramp, ramp)
-
-        # gait activation: lift feet only when motion is commanded
-        speed = jp.linalg.norm(cmd_s[:2]) + 0.15 * jp.abs(cmd_s[2])
-        lvl_target = jp.clip(speed / g.act_on, 0.0, 1.0)
-        lvl = info["act_level"] + jp.clip(lvl_target - info["act_level"],
-                                          -g.act_rate * self.dt, g.act_rate * self.dt)
-
-        targets, phi, f = self._targets(info, act_new, cmd_s, lvl)
+        targets, ctl = self.ctrl.command(info, action, info["cmd"], info["mode"] == 3, yaw_meas)
         sim_state = self.sim.step(state.sim, targets, k_sim)
         priv = self.sim.privileged(sim_state)
         gyro, grav = self.sim.measure_imu(sim_state, k_imu)
 
         # observations
-        now = self._actor_obs(gyro, grav, cmd_s, phi, f, a, targets[-1])
-        hist = jp.concatenate([info["hist"][1:], now[None]], axis=0)
+        now, hist = self.ctrl.observe(info["hist"], gyro, grav, ctl)
 
         # termination
         tilt_bad = priv["gravity"][2] > -jp.cos(cfg.max_tilt)
@@ -228,7 +168,7 @@ class LocoEnv:
         step = info["step"] + 1
         trunc = (step >= cfg.episode_steps) & ~done
 
-        rewards = self._rewards(priv, sim_state, cmd_s, a, info, done)
+        rewards = self._rewards(priv, sim_state, ctl["cmd_s"], ctl["last_action"], info, done)
         w = cfg.rewards
         pos = sum(w[k_] * v for k_, v in rewards.items() if k_ != "termination") * self.dt
         reward = jp.maximum(pos, 0.0) + w["termination"] * rewards["termination"]
@@ -240,15 +180,15 @@ class LocoEnv:
         resample = timer <= 0
         new_info = {
             "rng": rng,
-            "cmd": jp.where(resample, new_cmd, cmd),
-            "cmd_s": cmd_s,
+            "cmd": jp.where(resample, new_cmd, info["cmd"]),
+            "cmd_s": ctl["cmd_s"],
             "mode": jp.where(resample, new_mode, info["mode"]),
-            "heading": jp.where(resample, new_heading, heading),
+            "heading": jp.where(resample, new_heading, ctl["heading"]),
             "yaw_meas": yaw_meas,
             "timer": jp.where(resample, new_timer, timer),
-            "phi": phi, "act_level": lvl, "act_filt": act_new,
-            "last_action": a, "prev_action": info["last_action"],
-            "q_target": targets[-1], "step": step, "rewards": rewards,
+            "phi": ctl["phi"], "act_level": ctl["act_level"], "act_filt": ctl["act_filt"],
+            "last_action": ctl["last_action"], "prev_action": ctl["prev_action"],
+            "q_target": ctl["q_target"], "step": step, "rewards": rewards,
             "hist": hist,
         }
         critic = self._critic_obs(now, priv, new_info)

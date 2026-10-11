@@ -1,0 +1,42 @@
+"""Gazebo + the v7 locomotion stack, driven by a gamepad.
+
+    ros2 launch scout_control sim.launch.py ckpt:=/abs/path/ckpt_799801344.npz [gui:=false] [joy:=false]
+
+Gamepad: A walk, B (hold) stand still, X e-stop, Start back to STANDBY
+(also re-arms after an e-stop), Y heading hold on/off, LB/RB speed scale,
+left stick move, right stick X turn.
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    ckpt = LaunchConfiguration("ckpt")
+    gui = LaunchConfiguration("gui")
+    joy = LaunchConfiguration("joy")
+    sim = {"use_sim_time": True}
+    cpu_jax = {"JAX_PLATFORMS": "cpu"}
+    return LaunchDescription([
+        DeclareLaunchArgument("ckpt", description="policy checkpoint (.npz), absolute path"),
+        DeclareLaunchArgument("gui", default_value="true"),
+        DeclareLaunchArgument("joy", default_value="true", description="start joy + teleop"),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                PathJoinSubstitution([FindPackageShare("scout_gazebo"), "launch", "gazebo.launch.py"])),
+            launch_arguments={"gui": gui}.items(),
+        ),
+        # the policy runs on CPU, as on the robot (and JAX would otherwise
+        # preallocate most of the GPU that Gazebo renders with)
+        Node(package="scout_control", executable="loco_node", output="screen",
+             parameters=[sim, {"ckpt": ckpt}], additional_env=cpu_jax),
+        Node(package="scout_control", executable="gazebo_streamer", output="screen", parameters=[sim]),
+        Node(package="joy", executable="joy_node", condition=IfCondition(joy), parameters=[sim]),
+        Node(package="scout_teleop", executable="teleop_node", output="screen",
+             condition=IfCondition(joy), parameters=[sim], additional_env=cpu_jax),
+    ])

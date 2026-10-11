@@ -1,114 +1,111 @@
 #!/usr/bin/env python3
-"""
-ROS 2 Teleoperation Node
-Converts joystick input to robot commands and manages E-Stop and mode switching.
+"""Gamepad teleop for the locomotion stack: /joy -> /cmd_vel + mode requests.
+
+    A          walk (STANDBY -> WALK)
+    B (hold)   stand still (zero command, policy keeps running)
+    X          e-stop
+    Start      back to STANDBY (stops the gait first; also re-arms after e-stop)
+    Y          heading hold on/off
+    LB / RB    speed scale down / up (25% .. 100%)
+    left stick move (up = forward, left = step left); right stick X: turn
+
+The stick -> velocity mapping is scout_rl's (loco/joystick.stick_command:
+trained command limits, 12% radial deadzone, exactly 0 inside it so
+heading hold sees "not steering") — the same as the MuJoCo viewer. Axis
+and button indices default to the Xbox layout of the Linux joy driver.
 """
 
+import numpy as np
 import rclpy
-from rclpy.node import Node
-
 from geometry_msgs.msg import Twist
-from std_msgs.msg import Bool
-from std_srvs.srv import Empty
+from rclpy.node import Node
 from sensor_msgs.msg import Joy
-from scout_msgs.msg import InputButtons
-from scout_teleop.joy_calls import TeleopMapper
+
+from scout_msgs.msg import LocoMode
+from scout_rl.loco.config import CommandConfig
+from scout_rl.loco.joystick import SCALES, stick_command
 
 
 class TeleopNode(Node):
     def __init__(self):
         super().__init__("teleop_node")
+        p = {"rate": 50.0, "joy_timeout": 0.5, "heading_hold": True,
+             "axis_lx": 0, "axis_ly": 1, "axis_rx": 3,
+             "btn_a": 0, "btn_b": 1, "btn_x": 2, "btn_y": 3, "btn_lb": 4, "btn_rb": 5, "btn_start": 7}
+        for k, v in p.items():
+            self.declare_parameter(k, v)
+        self.p = {k: self.get_parameter(k).value for k in p}
+        c = CommandConfig()
+        self.lim = (c.vx_range, c.vy_range, c.wz_range)
+        self.scale_i = len(SCALES) - 1
+        self.heading_hold = bool(self.p["heading_hold"])
+        self.joy = None
+        self.t_joy = None
+        self.prev_buttons = None
 
-        self.declare_parameter("frequency", 60.0)
-        self.declare_parameter("axis_linear_x", 1)
-        self.declare_parameter("axis_linear_y", 0)
-        self.declare_parameter("axis_linear_z", 4)
-        self.declare_parameter("axis_angular", 3)
-        self.declare_parameter("scale_linear", 1.0)
-        self.declare_parameter("scale_angular", 1.0)
-        self.declare_parameter("scale_bumper", 1.0)
-        self.declare_parameter("button_switch", 0)
-        self.declare_parameter("button_estop", 1)
-        self.declare_parameter("rb", 5)
-        self.declare_parameter("lb", 2)
-        self.declare_parameter("rt", 5)
-        self.declare_parameter("lt", 4)
-        self.declare_parameter("clearance_height", 7)
-        self.declare_parameter("penetration_depth", 6)
-        self.declare_parameter("debounce_thresh", 0.15)
+        self.pub_cmd = self.create_publisher(Twist, "cmd_vel", 1)
+        self.pub_mode = self.create_publisher(LocoMode, "loco/mode_request", 10)
+        self.create_subscription(Joy, "joy", self.on_joy, 1)
+        self.create_timer(1.0 / float(self.p["rate"]), self.tick)
+        self.get_logger().info("teleop: A walk, B stand, X e-stop, Start standby, Y heading hold, LB/RB speed")
 
-        # Load parameters
-        self.frequency = self.get_parameter("frequency").value
-        self.debounce_thresh = self.get_parameter("debounce_thresh").value
+    def now(self):
+        return self.get_clock().now().nanoseconds * 1e-9
 
-        # Publishers
-        self.estop_pub = self.create_publisher(Bool, "estop", 1)
-        self.vel_pub = self.create_publisher(Twist, "teleop", 1)
-        self.ib_pub = self.create_publisher(InputButtons, "buttons", 1)
+    def button(self, msg, name):
+        i = self.p[name]
+        return i < len(msg.buttons) and msg.buttons[i] == 1
 
-        self.teleop = TeleopMapper(
-            linear_x=self.get_parameter("axis_linear_x").value,
-            linear_y=self.get_parameter("axis_linear_y").value,
-            linear_z=self.get_parameter("axis_linear_z").value,
-            angular=self.get_parameter("axis_angular").value,
-            l_scale=self.get_parameter("scale_linear").value,
-            a_scale=self.get_parameter("scale_angular").value,
-            RB=self.get_parameter("rb").value,
-            LB=self.get_parameter("lb").value,
-            B_scale=self.get_parameter("scale_bumper").value,
-            LT=self.get_parameter("lt").value,
-            RT=self.get_parameter("rt").value,
-            UD=self.get_parameter("clearance_height").value,
-            LR=self.get_parameter("penetration_depth").value,
-            sw=self.get_parameter("button_switch").value,
-            es=self.get_parameter("button_estop").value,
-        )
+    def request(self, mode):
+        self.pub_mode.publish(LocoMode(mode=mode, heading_hold=self.heading_hold))
 
-        # Subscriber
-        self.joy_sub = self.create_subscription(Joy, "joy", self.teleop.joy_callback, 1)
+    def on_joy(self, msg: Joy):
+        self.joy, self.t_joy = msg, self.now()
+        pressed = {n: self.button(msg, n) for n in ("btn_a", "btn_x", "btn_y", "btn_lb", "btn_rb", "btn_start")}
+        prev = self.prev_buttons or {n: False for n in pressed}
+        edge = {n: pressed[n] and not prev[n] for n in pressed}
+        self.prev_buttons = pressed
+        if edge["btn_x"]:
+            self.request(LocoMode.ESTOP)
+            self.get_logger().warn("E-STOP")
+        elif edge["btn_start"]:
+            self.request(LocoMode.STANDBY)
+        elif edge["btn_a"]:
+            self.request(LocoMode.WALK)
+        if edge["btn_y"]:
+            self.heading_hold = not self.heading_hold
+            self.request(LocoMode.KEEP)
+            self.get_logger().info(f"heading hold {'on' if self.heading_hold else 'off'}")
+        if edge["btn_lb"] or edge["btn_rb"]:
+            self.scale_i = int(np.clip(self.scale_i + (1 if edge["btn_rb"] else -1), 0, len(SCALES) - 1))
+            self.get_logger().info(f"speed scale {SCALES[self.scale_i]:.0%}")
 
-        # Service client
-        self.switch_client = self.create_client(Empty, "switch_movement")
-        while not self.switch_client.wait_for_service(timeout_sec=1.0):
-            self.get_logger().info("Waiting for switch_movement service...")
-
-        # State vars
-        self.last_switch_time = self.get_clock().now()
-
-        # Timer
-        self.timer = self.create_timer(1.0 / self.frequency, self.loop)
-
-        self.get_logger().info("Teleoperation node started.")
-
-    def loop(self):
-        now = self.get_clock().now()
-        time_since_last = (now - self.last_switch_time).nanoseconds / 1e9
-        estop_msg = Bool()
-        estop_msg.data = self.teleop.return_estop()
-
-        if estop_msg.data and time_since_last >= self.debounce_thresh:
-            self.get_logger().info("SENDING E-STOP")
-
-        elif not self.teleop.return_trigger():
-            self.vel_pub.publish(self.teleop.return_twist())
-            estop_msg.data = False
-
-        elif time_since_last >= self.debounce_thresh:
-            req = Empty.Request()
-            self.switch_client.call_async(req)
-            self.last_switch_time = now
-            estop_msg.data = False
-
-        self.ib_pub.publish(self.teleop.return_buttons())
-        self.estop_pub.publish(estop_msg)
+    def tick(self):
+        # stale or missing joystick: send nothing (loco_node zeroes the command)
+        if self.joy is None or self.now() - self.t_joy > self.p["joy_timeout"]:
+            return
+        ax = self.joy.axes
+        get = lambda i: float(ax[i]) if i < len(ax) else 0.0
+        if self.button(self.joy, "btn_b"):
+            cmd = np.zeros(3)
+        else:  # joy: up/left = +1; stick_command expects GLFW signs (up/left = -1)
+            cmd = stick_command(-get(self.p["axis_lx"]), -get(self.p["axis_ly"]), -get(self.p["axis_rx"]),
+                                SCALES[self.scale_i], *self.lim)
+        msg = Twist()
+        msg.linear.x, msg.linear.y, msg.angular.z = (float(v) for v in cmd)
+        self.pub_cmd.publish(msg)
 
 
 def main(args=None):
     rclpy.init(args=args)
     node = TeleopNode()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

@@ -11,9 +11,12 @@ find_package(ament_cmake REQUIRED)
 # further dependencies manually.
 find_package(rosidl_default_generators REQUIRED)
 
+find_package(std_msgs REQUIRED)
+
 rosidl_generate_interfaces(${PROJECT_NAME}
-  "msg/InputButtons.msg"
-  "msg/ScoutCmd.msg"
+  "msg/JointTargets.msg"
+  "msg/LocoMode.msg"
+  DEPENDENCIES std_msgs
 )
 
 if(BUILD_TESTING)

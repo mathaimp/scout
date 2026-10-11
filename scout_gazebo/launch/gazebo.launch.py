@@ -16,6 +16,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from ros_gz_bridge.actions import RosGzBridge
 from ros_gz_sim.actions import GzServer
 from launch.event_handlers import OnProcessExit
+from launch.conditions import IfCondition
 
 
 def generate_launch_description():
@@ -53,11 +54,14 @@ def generate_launch_description():
         executable="robot_state_publisher",
         parameters=[{"robot_description": robot_description, "use_sim_time": True}],
     )
+    # not composed into a ros_gz container: the container's __node:=ros_gz_container
+    # remap renames every node in its process, including gz_ros2_control's
+    # controller_manager, so `ros2 control load_controller` could not find it
     gzserver_cmd = GzServer(
         world_sdf_file=world,
         container_name="ros_gz_container",
         create_own_container="True",
-        use_composition="True",
+        use_composition="False",
     )
 
     gzclient_cmd = IncludeLaunchDescription(
@@ -67,6 +71,7 @@ def generate_launch_description():
             )
         ),
         launch_arguments={"gz_args": "-g -v4 "}.items(),
+        condition=IfCondition(LaunchConfiguration("gui")),
     )
     spawn_entity = Node(
         package="ros_gz_sim",
@@ -90,7 +95,7 @@ def generate_launch_description():
         config_file=bridge_config_path,
         container_name="ros_gz_container",
         create_own_container="False",
-        use_composition="True",
+        use_composition="False",
     )
 
     load_joint_state_controller = ExecuteProcess(

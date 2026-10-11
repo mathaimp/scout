@@ -2,11 +2,16 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>scout_teleop</name>
-  <version>0.1.0</version>
-  <description>Teleop Control for Scout</description>
+  <version>0.2.0</version>
+  <description>Gamepad teleop for Scout: /joy -> /cmd_vel + locomotion mode requests</description>
   <maintainer email="mathewp8616@gmail.com">Mathai Mathew</maintainer>
   <license>BSD</license>
 
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>scout_msgs</exec_depend>
+  <exec_depend>scout_rl</exec_depend>
   <exec_depend>joy</exec_depend>
 
   <export>

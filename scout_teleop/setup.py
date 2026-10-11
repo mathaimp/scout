@@ -4,7 +4,7 @@ package_name = "scout_teleop"
 
 setup(
     name=package_name,
-    version="0.1.0",
+    version="0.2.0",
     packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
@@ -14,7 +14,7 @@ setup(
     zip_safe=True,
     maintainer="Mathai Mathew",
     maintainer_email="mathewp8616@gmail.com",
-    description="Teleop Control for Scout",
+    description="Gamepad teleop for Scout: /joy -> /cmd_vel + locomotion mode requests",
     license="BSD",
     entry_points={
         "console_scripts": [

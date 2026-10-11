@@ -3,12 +3,14 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nix-gl-host.url = "github:numtide/nix-gl-host";
   };
 
   outputs =
     {
       self,
       nixpkgs,
+      nix-gl-host,
     }:
     let
       pkgs = import nixpkgs {
@@ -21,6 +23,7 @@
         mkShell {
 
           packages = [
+            nix-gl-host.defaultPackage.x86_64-linux
             pixi
             # git wrapper: scrub LD_LIBRARY_PATH so git resolves libs from
             # its own closure — any LDP-visible pcre2 (nix or conda) makes
@@ -52,6 +55,11 @@
                 pkgs.libx11
               ]
             }"
+
+            # GPU driver libs (libcuda, GLX, EGL) via nixglhost. Run with a
+            # clean LD_LIBRARY_PATH: it is self-poisoned when its own output
+            # is already on the path.
+            export LD_LIBRARY_PATH="$(env -u LD_LIBRARY_PATH nixglhost -p):$SCOUT_NIX_LIBS:$LD_LIBRARY_PATH"
           '';
         };
     };

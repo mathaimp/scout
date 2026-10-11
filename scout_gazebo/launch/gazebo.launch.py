@@ -81,7 +81,7 @@ def generate_launch_description():
             "-y",
             "0",
             "-z",
-            "0.3",
+            "0.20",  # RL stand height (scout.xml keyframe); joints start in the stand pose
         ],
         output="screen",
     )

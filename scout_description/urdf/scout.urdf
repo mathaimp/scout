@@ -449,7 +449,6 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/LEFT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <contact_coefficients mu="10.1"/>
     </collision>
     <inertial>
       <mass value="0.005"/>
@@ -459,12 +458,8 @@
     </inertial>
   </link>
   <gazebo reference="front_left_foot">
-    <kp>1000000.0</kp>
-    <kd>1.0</kd>
     <mu1>0.8</mu1>
     <mu2>0.8</mu2>
-    <maxVel>0.0</maxVel>
-    <minDepth>0.001</minDepth>
     <material>
       <ambient>0.7 0.4 1.0 1</ambient>
       <diffuse>0.7 0.4 1.0 1</diffuse>
@@ -584,7 +579,6 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/LEFT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <contact_coefficients mu="10.1"/>
     </collision>
     <inertial>
       <mass value="0.005"/>
@@ -594,12 +588,8 @@
     </inertial>
   </link>
   <gazebo reference="back_left_foot">
-    <kp>1000000.0</kp>
-    <kd>1.0</kd>
     <mu1>0.8</mu1>
     <mu2>0.8</mu2>
-    <maxVel>0.0</maxVel>
-    <minDepth>0.001</minDepth>
     <material>
       <ambient>0.7 0.4 1.0 1</ambient>
       <diffuse>0.7 0.4 1.0 1</diffuse>
@@ -719,7 +709,6 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/RIGHT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <contact_coefficients mu="10.1"/>
     </collision>
     <inertial>
       <mass value="0.005"/>
@@ -729,12 +718,8 @@
     </inertial>
   </link>
   <gazebo reference="front_right_foot">
-    <kp>1000000.0</kp>
-    <kd>1.0</kd>
     <mu1>0.8</mu1>
     <mu2>0.8</mu2>
-    <maxVel>0.0</maxVel>
-    <minDepth>0.001</minDepth>
     <material>
       <ambient>0.7 0.4 1.0 1</ambient>
       <diffuse>0.7 0.4 1.0 1</diffuse>
@@ -854,7 +839,6 @@
       <geometry>
         <mesh filename="package://scout_description/stl/OpenQuadruped/RIGHT_FOOT.stl" scale="1 1 1"/>
       </geometry>
-      <contact_coefficients mu="10.1"/>
     </collision>
     <inertial>
       <mass value="0.005"/>
@@ -864,12 +848,8 @@
     </inertial>
   </link>
   <gazebo reference="back_right_foot">
-    <kp>1000000.0</kp>
-    <kd>1.0</kd>
     <mu1>0.8</mu1>
     <mu2>0.8</mu2>
-    <maxVel>0.0</maxVel>
-    <minDepth>0.001</minDepth>
     <material>
       <ambient>0.7 0.4 1.0 1</ambient>
       <diffuse>0.7 0.4 1.0 1</diffuse>
@@ -930,7 +910,7 @@
         <param name="max">1.04</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">0.15192765</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -941,7 +921,7 @@
         <param name="max">2.59</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">0.7552236</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -952,7 +932,7 @@
         <param name="max">1.57079632679</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">-1.5104472</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -963,7 +943,7 @@
         <param name="max">1.04</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">0.15192765</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -974,7 +954,7 @@
         <param name="max">2.59</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">0.7552236</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -985,7 +965,7 @@
         <param name="max">1.57079632679</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">-1.5104472</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -996,7 +976,7 @@
         <param name="max">1.04</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">-0.15192765</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -1007,7 +987,7 @@
         <param name="max">2.59</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">0.7552236</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -1018,7 +998,7 @@
         <param name="max">1.57079632679</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">-1.5104472</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -1029,7 +1009,7 @@
         <param name="max">1.04</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">-0.15192765</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -1040,7 +1020,7 @@
         <param name="max">2.59</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">0.7552236</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
@@ -1051,136 +1031,23 @@
         <param name="max">1.57079632679</param>
       </command_interface>
       <state_interface name="position">
-        <param name="initial_value">0.0</param>
+        <param name="initial_value">-1.5104472</param>
       </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
     </joint>
   </ros2_control>
-  <transmission name="front_left_hip_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_front_left_hip">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="front_left_hip_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="front_left_upper_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_front_left_lower_leg">
-
-            </joint>
-    <actuator name="front_left_upper_leg_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="front_left_lower_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_front_left_upper_leg">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="front_left_lower_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="front_right_hip_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_front_right_hip">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="front_right_hip_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="front_right_upper_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_front_right_lower_leg">
-
-            </joint>
-    <actuator name="front_right_upper_leg_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="front_right_lower_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_front_right_upper_leg">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="front_right_lower_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="back_left_hip_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_back_left_hip">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="back_left_hip_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="back_left_upper_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_back_left_lower_leg">
-
-            </joint>
-    <actuator name="back_left_upper_leg_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="back_left_lower_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_back_left_upper_leg">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="back_left_lower_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="back_right_hip_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_back_right_hip">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="back_right_hip_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="back_right_upper_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_back_right_lower_leg">
-
-            </joint>
-    <actuator name="back_right_upper_leg_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
-  <transmission name="back_right_lower_leg_joint_trans">
-    <type>transmission_interface/SimpleTransmission</type>
-    <joint name="motor_back_right_upper_leg">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-    </joint>
-    <actuator name="back_right_lower_joint_motor">
-      <hardwareInterface>hardware_interface/EffortCommandInterface</hardwareInterface>
-      <mechanicalReduction>1</mechanicalReduction>
-    </actuator>
-  </transmission>
   <!--  CONFIGURE THE GAZEBO PLUGIN -->
   <gazebo>
     <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>/home/mathai/M/rosdev/jazzy/quad/install/scout_gazebo/share/scout_gazebo/config/control.yaml</parameters>
+      <!-- position command -> joint velocity command:
+           v = -gain * (q - q_cmd) * controller update_rate (control.yaml, 200 Hz)
+             = -20 * error rad/s (50 ms time constant), enforced up to the URDF
+           effort/velocity limits. A stiff velocity servo with no delay or
+           deadband: fine for ROS plumbing, not a model of the DS3235.
+           0.1 is gz_ros2_control's default, made explicit here. -->
+      <position_proportional_gain>0.1</position_proportional_gain>
     </plugin>
   </gazebo>
 </robot>

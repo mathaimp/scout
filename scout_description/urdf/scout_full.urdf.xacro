@@ -8,7 +8,6 @@
 
   <!-- Include Macros -->
   <xacro:include filename="$(find scout_description)/urdf/scout_macro.xacro" />
-  <xacro:include filename="$(find scout_description)/urdf/transmissions.xacro" />
   <xacro:include filename="$(find scout_description)/urdf/accessories_full.urdf.xacro" />
 
   <!-- Robot description -->

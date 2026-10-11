@@ -21,7 +21,12 @@
     <worldbody>
         <!-- priority="1": MuJoCo otherwise mixes contact friction as the
              MAX of the two geoms, so the feet's default 1.0 would mask any
-             floor friction below it (randomization was a no-op below 1.0) -->
+             floor friction below it (randomization was a no-op below 1.0).
+             What MJX/Warp then uses on a foot contact: this floor's friction
+             and solimp, but the FEET's solref (Warp takes the element-wise
+             min of solref and ignores priority for it) — the feet's own
+             solimp is never used. CPU MuJoCo would take everything from the
+             floor; sim/cpu.py:warp_contact_equivalent makes it match Warp. -->
         <geom
             name="floor"
             type="plane"

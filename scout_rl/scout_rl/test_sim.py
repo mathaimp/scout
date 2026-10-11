@@ -5,6 +5,7 @@
 CPU checks always run; MJX checks need a GPU visible to JAX.
 """
 
+import copy
 from dataclasses import replace
 
 import mujoco
@@ -37,6 +38,35 @@ def check_floor_friction_priority():
         used = {round(float(d.contact[i].friction[0]), 4) for i in range(d.ncon)}
         assert d.ncon > 0 and used == {mu}, (mu, used)
     print("floor friction priority check ok: contacts use the floor's mu")
+
+
+def check_cpu_contact_equivalence():
+    # with warp_contact_equivalent, CPU MuJoCo's foot contacts carry exactly
+    # what Warp uses in training: the feet's solref, the floor's solimp and
+    # (randomized) friction; foot solref scaling (stress D4) still applies
+    from scout_rl.sim.cpu import warp_contact_equivalent
+
+    base = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    floor = base.geom("floor").id
+    feet = [base.geom(n).id for n in ("fl_foot", "fr_foot", "bl_foot", "br_foot")]
+    for mu, scale in ((0.3, 1.0), (1.2, 0.5)):
+        m = warp_contact_equivalent(mujoco.MjModel.from_xml_path(C.SCENE_XML), floor)
+        m.geom_friction[floor, 0] = mu
+        m.geom_solref[feet] *= [scale, np.sqrt(scale)]
+        d = mujoco.MjData(m)
+        mujoco.mj_resetDataKeyframe(m, d, 0)
+        for _ in range(200):
+            mujoco.mj_step(m, d)
+        cons = [d.contact[i] for i in range(d.ncon) if {d.contact[i].geom1, d.contact[i].geom2} & set(feet)]
+        assert len(cons) >= 4, d.ncon
+        want_ref = base.geom_solref[feet[0]] * [scale, np.sqrt(scale)]
+        for c in cons:
+            assert np.allclose(c.solref, want_ref), (c.solref, want_ref)
+            assert np.allclose(c.solimp, base.geom_solimp[floor]), c.solimp
+            _, spin, roll = base.geom_friction[floor]
+            assert np.allclose(c.friction, [mu, mu, spin, roll, roll]), c.friction
+    print("CPU contact equivalence check ok: foot contacts use the feet's solref, the floor's "
+          "solimp and friction (as Warp)")
 
 
 def check_hip_com():
@@ -322,7 +352,9 @@ def check_mjx_cpu_parity():
         st = step(st, sim.stand_pose if i < n_ctrl // 4 else squat, jax.random.PRNGKey(i))
     q_mjx = np.asarray(st.data.qpos)
 
-    m = sim.mj_model
+    from scout_rl.sim.cpu import warp_contact_equivalent
+
+    m = warp_contact_equivalent(copy.copy(sim.mj_model), sim.floor_geom_id)
     d = mujoco.MjData(m)
     d.qpos[:] = np.asarray(sim.reset(jax.random.PRNGKey(0)).data.qpos)
     nom = dom_fn.nominal_domain(cfg)
@@ -340,7 +372,8 @@ def check_mjx_cpu_parity():
             mujoco.mj_step(m, d)
     dz = abs(q_mjx[2] - d.qpos[2])
     dq = np.abs(q_mjx[7:] - d.qpos[7:]).max()
-    assert dz < 2e-3 and dq < 2e-2, (dz, dq)
+    # was 0.66 mm before the contact equivalence (CPU used the floor's solref)
+    assert dz < 2e-4 and dq < np.radians(0.5), (dz, dq)
     print(f"MJX/CPU parity check ok: |dz| {dz*1000:.2f} mm, max |dq| {np.degrees(dq):.2f}°")
 
 
@@ -523,6 +556,7 @@ def check_mjx_batch_stand():
 
 def main():
     check_floor_friction_priority()
+    check_cpu_contact_equivalence()
     check_hip_com()
     check_foot_symmetry()
     check_delay_buffer()

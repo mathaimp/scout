@@ -121,9 +121,10 @@ def apply_domain(
     foot contact stiffness.
 
     Contact softness is set on the FEET: MJX/Warp takes the element-wise
-    min of the two geoms' solref (ignoring geom priority, unlike CPU
-    MuJoCo), so the feet's direct-mode solref (-k, -b) governs every
-    foot-floor contact. Scale s: k -> s·k, b -> sqrt(s)·b.
+    min of the two geoms' solref (ignoring geom priority for solref only;
+    friction and solimp do follow it — see sim/cpu.py), so the feet's
+    direct-mode solref (-k, -b) governs every foot-floor contact.
+    Scale s: k -> s·k, b -> sqrt(s)·b.
     """
     _, _, emf_damping = servo_params(domain, cfg)
 

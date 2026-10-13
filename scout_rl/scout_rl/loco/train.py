@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from dataclasses import asdict, replace
@@ -56,7 +57,7 @@ _SECTIONS = {
 class WandbLogger:
     """Streams training metrics to Weights & Biases, live during training."""
 
-    def __init__(self, cfg: LocoConfig, ppo: PPOConfig, logdir: str):
+    def __init__(self, cfg: LocoConfig, ppo: PPOConfig, logdir: str, git: dict):
         import wandb
 
         self._wandb = wandb
@@ -66,7 +67,7 @@ class WandbLogger:
             name=ppo.name,
             dir=logdir,
             mode=ppo.wandb_mode,
-            config={"loco": asdict(cfg), "ppo": asdict(ppo)},
+            config={"loco": asdict(cfg), "ppo": asdict(ppo), "git": git},
         )
         if wandb.run is not None and ppo.wandb_mode == "online":
             print(f"wandb: {wandb.run.url}", flush=True)
@@ -80,6 +81,19 @@ class WandbLogger:
         self._wandb.finish(exit_code=0 if ok else 1)
 
 
+def git_info() -> dict:
+    """Commit + branch of the code being trained; dirty = number of changed /
+    untracked files (their contents are not recorded: commit before training)."""
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=os.path.dirname(os.path.abspath(__file__)),
+                              capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        return {"commit": git("rev-parse", "HEAD"), "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+                "dirty": len(git("status", "--porcelain").splitlines())}
+    except (OSError, subprocess.CalledProcessError):
+        return {"commit": None}
+
+
 def log_prob(a, mean, log_std):
     z = (a - mean) / jp.exp(log_std)
     return jp.sum(-0.5 * z**2 - log_std - 0.5 * LOG_2PI, axis=-1)
@@ -87,12 +101,17 @@ def log_prob(a, mean, log_std):
 
 def train(cfg: LocoConfig, ppo: PPOConfig):
     logdir, ckpt_dir = os.path.join(LOG_ROOT, ppo.name), os.path.join(CKPT_ROOT, ppo.name)
+    git = git_info()
     for d in (logdir, ckpt_dir):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "config.json"), "w") as f:
-            json.dump({"loco": asdict(cfg), "ppo": asdict(ppo)}, f, indent=1, default=str)
+            json.dump({"loco": asdict(cfg), "ppo": asdict(ppo), "git": git}, f, indent=1, default=str)
+    if git.get("commit"):
+        print(f"code: {git['commit'][:7]} ({git['branch']})", flush=True)
+        if git["dirty"]:
+            print(f"WARNING: {git['dirty']} uncommitted change(s): config.json records the commit only", flush=True)
     tty = sys.stderr.isatty()  # before wandb redirects stderr into a pipe
-    logger = WandbLogger(cfg, ppo, logdir)
+    logger = WandbLogger(cfg, ppo, logdir, git)
 
     n, T = ppo.n_envs, ppo.unroll
     env = LocoEnv(cfg, n)

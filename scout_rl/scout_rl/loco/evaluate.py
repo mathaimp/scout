@@ -1,6 +1,6 @@
 """Controller-agnostic evaluation: tracking, falls, heading, smoothness.
 
-    python -m scout_rl.loco.evaluate --ckpt checkpoints/loco_xxx/ckpt_N.npz
+    python -m scout_rl.loco.evaluate --ckpt checkpoints/loco_xxx/ckpt_N.npz [--out FILE]
     python -m scout_rl.loco.evaluate --open-loop          # generator alone
 
 All metrics come from the simulated robot (never from the controller),
@@ -12,9 +12,12 @@ so any controller (policy or bare generator) is measured identically:
   rp_rate  RMS roll/pitch rate (rad/s)        -- body wobble
   vz       RMS vertical base velocity (m/s)   -- bounce
   slip     mean stance-foot speed (m/s)
+and, for standing, the body height and the fraction of time each foot is in
+contact (a lifted foot = the tripod stance that rejected v8-v11).
 """
 
 import argparse
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -81,7 +84,7 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
     fallen = jp.zeros(n, bool)
     t_fall = jp.full(n, jp.nan)
     keys = ("vx", "vy", "wz", "qacc", "rp", "vz", "slip", "err_lin", "err_wz",
-            "err_raw_lin", "err_raw_wz", "cnt")
+            "err_raw_lin", "err_raw_wz", "h", "c0", "c1", "c2", "c3", "cnt")
     acc = {k: jp.zeros(n) for k in keys}
     for t in range(steps - 1):  # stop before the episode's time-out reset
         st = pin(step(st, act(st.obs["actor"])), t + 1, False)
@@ -104,7 +107,9 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
                            ("err_lin", jp.sum(jp.square(v[:, :2] - cmd_s[:, :2]), -1)),
                            ("err_wz", jp.square(w[:, 2] - cmd_s[:, 2])),
                            ("err_raw_lin", jp.sum(jp.square(v[:, :2] - raw[:, :2]), -1)),
-                           ("err_raw_wz", jp.square(w[:, 2] - raw[:, 2])), ("cnt", jp.ones(n))):
+                           ("err_raw_wz", jp.square(w[:, 2] - raw[:, 2])), ("h", p["base_height"]),
+                           ("c0", contact[:, 0]), ("c1", contact[:, 1]), ("c2", contact[:, 2]),
+                           ("c3", contact[:, 3]), ("cnt", jp.ones(n))):
                 acc[k] = acc[k] + ok * val
     out = {k: np.asarray(v) / np.maximum(np.asarray(acc["cnt"]), 1) for k, v in acc.items()}
     out["fallen"] = np.asarray(fallen)
@@ -135,28 +140,39 @@ def summarize(m, labels, cmds):
             err_lin=np.sqrt(g("err_lin")), err_wz=np.sqrt(g("err_wz")),
             err_raw_lin=np.sqrt(g("err_raw_lin")), err_raw_wz=np.sqrt(g("err_raw_wz")),
             qacc=np.sqrt(g("qacc")), rp=np.sqrt(g("rp")), vz=np.sqrt(g("vz")), slip=g("slip"),
+            height=g("h"), contact=[g(f"c{i}") for i in range(4)],
         ))
     return rows
 
 
-def print_rows(title, rows):
-    print(f"\n[{title}]")
-    print(f"  {'cmd':11s} {'fall%':>5s} {'track':>6s} {'vx':>6s} {'vy':>6s} {'wz':>6s} "
-          f"{'yaw°':>6s} {'qacc':>7s} {'rp_rate':>7s} {'vz':>6s} {'slip':>6s}")
+def print_rows(title, rows, h_nom=None):
+    """Print the table; returns its text (for --out)."""
+    lines = [f"[{title}]",
+             f"  {'cmd':11s} {'fall%':>5s} {'track':>6s} {'vx':>6s} {'vy':>6s} {'wz':>6s} "
+             f"{'yaw°':>6s} {'qacc':>7s} {'rp_rate':>7s} {'vz':>6s} {'slip':>6s}"]
     for r in rows:
-        print(f"  {r['cmd']:11s} {r['fall']:5.1f} {r['track']:6.2f} {r['vx']:+6.2f} "
-              f"{r['vy']:+6.2f} {r['wz']:+6.2f} {r['yaw']:6.1f} {r['qacc']:7.1f} "
-              f"{r['rp']:7.3f} {r['vz']:6.3f} {r['slip']:6.3f}", flush=True)
+        lines.append(f"  {r['cmd']:11s} {r['fall']:5.1f} {r['track']:6.2f} {r['vx']:+6.2f} "
+                     f"{r['vy']:+6.2f} {r['wz']:+6.2f} {r['yaw']:6.1f} {r['qacc']:7.1f} "
+                     f"{r['rp']:7.3f} {r['vz']:6.3f} {r['slip']:6.3f}")
     walk = [r for r in rows if r["cmd"] != "stand"]
-    print(f"  {'MEAN walk':11s} {np.nanmean([r['fall'] for r in walk]):5.1f} "
-          f"{np.nanmean([r['track'] for r in walk]):6.2f} {'':6s} {'':6s} {'':6s} "
-          f"{np.nanmean([r['yaw'] for r in walk]):6.1f} {np.nanmean([r['qacc'] for r in walk]):7.1f} "
-          f"{np.nanmean([r['rp'] for r in walk]):7.3f} {np.nanmean([r['vz'] for r in walk]):6.3f} "
-          f"{np.nanmean([r['slip'] for r in walk]):6.3f}")
+    lines.append(f"  {'MEAN walk':11s} {np.nanmean([r['fall'] for r in walk]):5.1f} "
+                 f"{np.nanmean([r['track'] for r in walk]):6.2f} {'':6s} {'':6s} {'':6s} "
+                 f"{np.nanmean([r['yaw'] for r in walk]):6.1f} {np.nanmean([r['qacc'] for r in walk]):7.1f} "
+                 f"{np.nanmean([r['rp'] for r in walk]):7.3f} {np.nanmean([r['vz'] for r in walk]):6.3f} "
+                 f"{np.nanmean([r['slip'] for r in walk]):6.3f}")
+    for r in rows:
+        if r["cmd"] == "stand":
+            nom = f" (nominal {h_nom * 1000:.1f})" if h_nom else ""
+            lines.append(f"  stand pose: height {r['height'] * 1000:.1f} mm{nom}, feet in contact "
+                         f"FL FR BL BR {' '.join(f'{c:.2f}' for c in r['contact'])}")
+    text = "\n".join(lines)
+    print("\n" + text, flush=True)
+    return text
 
 
 # ------------------------------------------------------------------ loco
 def eval_loco(cfg, n_per, policy=None, title="loco"):
+    """-> (rows, printed table text)."""
     from scout_rl.loco.env import LocoEnv
 
     labels = [c[0] for c in COMMANDS for _ in range(n_per)]
@@ -164,8 +180,7 @@ def eval_loco(cfg, n_per, policy=None, title="loco"):
     hold = np.array([c[2] for c in COMMANDS for _ in range(n_per)])
     env = LocoEnv(cfg, len(labels))
     rows = summarize(rollout(env, policy, lambda t: cmds, hold), labels, cmds)
-    print_rows(title, rows)
-    return rows
+    return rows, print_rows(title, rows, env.h_nom)
 
 
 def load_loco_policy(ckpt):
@@ -184,6 +199,7 @@ def main():
     p.add_argument("--nominal", action="store_true", help="no randomization/pushes")
     p.add_argument("--v2-conditions", action="store_true",
                    help="evaluate under loco_v2's training randomization (the normal-controls bar)")
+    p.add_argument("--out", default="", help="also write the table(s) to this file")
     args = p.parse_args()
 
     cfg = LocoConfig()
@@ -193,10 +209,18 @@ def main():
         cfg = v2_conditions(cfg)
     if args.nominal:
         cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
+    tables = []
     if args.open_loop:
-        eval_loco(cfg, args.per_cmd, None, "generator only (zero action)")
+        tables.append(eval_loco(cfg, args.per_cmd, None, "generator only (zero action)")[1])
     if args.ckpt:
-        eval_loco(cfg, args.per_cmd, load_loco_policy(args.ckpt), f"policy {args.ckpt}")
+        tables.append(eval_loco(cfg, args.per_cmd, load_loco_policy(args.ckpt), f"policy {args.ckpt}")[1])
+    if args.out and tables:
+        flags = " ".join(f"--{k.replace('_', '-')}" for k in ("v2_conditions", "nominal", "open_loop")
+                         if getattr(args, k))
+        with open(args.out, "w") as f:
+            f.write(f"# evaluate {flags} --per-cmd {args.per_cmd} ({time.strftime('%Y-%m-%d %H:%M')})\n")
+            f.write("\n\n".join(tables) + "\n")
+        print(f"\nwrote {args.out}")
 
 
 if __name__ == "__main__":

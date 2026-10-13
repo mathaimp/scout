@@ -181,6 +181,11 @@ class TerrainConfig:
     seed: int = 0
     spawn_margin: float = 0.5  # m, keep spawns this far inside their tile
     naconmax_per_env: int = 32  # contacts per env on terrain (16 overflowed on rough ground)
+    # constraint rows per env on terrain: up to 4 contacts per foot-heightfield pair,
+    # x 2 blocks on a seam, x 4 pyramid rows = 128, + 12 joint friction + 12 limits
+    # (96 overflowed on the server: "increase njmax to 104")
+    njmax: int = 160
+    scan_spacing: float = 0.06  # m, 3 x 3 ground-height grid around each foot (critic only)
 
 
 @dataclass(frozen=True)
@@ -202,7 +207,7 @@ class SimConfig:
     # rough terrain (sim/terrain.py): random spawns, terrain-relative heights
     terrain: TerrainConfig | None = None
 
-    # MJX warp allocation (per env; terrain uses TerrainConfig.naconmax_per_env)
+    # MJX warp allocation (per env; terrain uses TerrainConfig.naconmax_per_env / njmax)
     naconmax_per_env: int = 16
     njmax: int = 96
 

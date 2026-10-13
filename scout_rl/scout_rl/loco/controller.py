@@ -112,7 +112,8 @@ class Controller:
         speed = jp.linalg.norm(cmds[:, :2], axis=-1) + 0.15 * jp.abs(cmds[:, 2])
         f = g.f0 + g.f_gain * speed + g.df_max * acts[:, 0]
         phis = state["phi"] + jp.cumsum(f) * self.dt_phys
-        h = g.h0 * (1.0 + g.dh_frac * acts[:, 1]) * lvls
+        a_h = acts[:, 1]  # step height: separate authority up (rough ground) and down
+        h = g.h0 * (1.0 + jp.where(a_h > 0, g.dh_up, g.dh_frac) * a_h) * lvls
         # residual authority shrinks with gait activation: at zero command the
         # feet may only trim the stance (sag, calibration), not re-pose it
         # (mesh-foot runs v8-v11 parked their standing residuals at the limits)

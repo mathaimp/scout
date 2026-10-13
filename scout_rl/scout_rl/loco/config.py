@@ -29,7 +29,11 @@ class GaitConfig:
     duty: float = 0.6  # stance fraction (walking trot)
     offsets: tuple = (0.0, 0.5, 0.5, 0.0)  # FL FR BL BR phase offsets
     h0: float = 0.035  # m, nominal swing apex
-    dh_frac: float = 0.5  # policy step-height authority (h in [0.5, 1.5] h0)
+    dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
+    # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays
+    # 3.5 cm: a 4 cm nominal made the bare generator sway / bounce / slip
+    # 7-10 % more on flat ground (2026-10-14)
+    dh_up: float = 1.0
     res_scale: tuple = (0.03, 0.03, 0.02)  # m, per-foot xyz residual authority
     stand_res_frac: float = 0.2  # fraction of res_scale at zero command (+-6 / 6 / 4 mm)
     action_tau: float = 0.03  # s, first-order filter on policy outputs
@@ -88,11 +92,28 @@ DEFAULT_REWARDS = {
 
 
 @dataclass(frozen=True)
+class CurriculumConfig:
+    """Terrain levels per env (only with SimConfig.terrain), legged_gym style:
+    at each episode end a fall demotes; otherwise progress = distance covered
+    along the commanded direction / commanded distance promotes (>= promote)
+    or demotes (< demote), judged only once the episode commanded at least
+    min_cmd_dist (mostly-standing episodes keep their level). Past the top
+    level an env restarts on a random level, so the easy ones stay in the mix."""
+
+    enabled: bool = True
+    init_max_level: int = 4  # starting levels are uniform in 0..this
+    promote: float = 0.8
+    demote: float = 0.5
+    min_cmd_dist: float = 1.0  # m
+
+
+@dataclass(frozen=True)
 class LocoConfig:
     sim: SimConfig = field(default_factory=SimConfig)  # 50 Hz, full DR, 66-86 ms
     gait: GaitConfig = field(default_factory=GaitConfig)
     cmd: CommandConfig = field(default_factory=CommandConfig)
     rewards: dict = field(default_factory=lambda: dict(DEFAULT_REWARDS))
+    curriculum: CurriculumConfig = field(default_factory=CurriculumConfig)
 
     episode_s: float = 20.0
     history: int = 15  # actor observation history (0.3 s at 50 Hz)
@@ -154,7 +175,7 @@ class PPOConfig:
 
 # gait fields added after older runs were trained, at the value those runs used
 # (their config.json lacks the key)
-LEGACY_GAIT = {"stand_res_frac": 1.0}
+LEGACY_GAIT = {"stand_res_frac": 1.0, "dh_up": 0.5}
 
 
 def gait_from_ckpt(cfg: LocoConfig, ckpt: str) -> LocoConfig:

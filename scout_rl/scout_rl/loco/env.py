@@ -12,6 +12,7 @@ Observations
          smoothed command, gait clock, frequency, last action, last
          joint targets
   critic (privileged): actor obs + true state + domain parameters
+         (+ on terrain: ground heights on a 3 x 3 grid around each foot)
   est    (8, supervised targets): base velocity, foot contacts, height
 """
 
@@ -85,7 +86,10 @@ class LocoEnv:
         self.obs_size = OBS_SIZE * cfg.history
         self.action_size = ACTION_SIZE
         self.est_size = EST_SIZE
-        self.critic_size = OBS_SIZE + 102
+        self.terrain = cfg.sim.terrain is not None
+        self.critic_size = OBS_SIZE + 102 + (36 if self.terrain else 0)
+        self.curriculum = self.terrain and cfg.curriculum.enabled
+        self.n_levels = cfg.sim.terrain.levels if self.terrain else 1
 
     # -------------------------------------------------------------- commands
     def _sample_command(self, rng):
@@ -134,7 +138,9 @@ class LocoEnv:
             (priv["foot_height"] - self.sole) * 10.0,  # 4
             info["act_filt"], jp.array([info["act_level"]]), info["cmd"],  # 18
             domain,  # 30
-        ])  # 38 + 102
+            # sole bottom above the ground around each foot (terrain only)
+            *([((priv["foot_scan"] - self.sole[:, None]) * 10.0).ravel()] if self.terrain else []),  # 36
+        ])  # 38 + 102 (+ 36)
 
     def _est_target(self, priv):
         return jp.concatenate([
@@ -144,9 +150,13 @@ class LocoEnv:
 
     # -------------------------------------------------------------- reset
     def reset(self, rng, level=None, yaw=None):
-        """level / yaw: terrain spawn tile level and heading (Sim.reset); the
-        auto-resets inside step() always use a random tile."""
+        """level / yaw: terrain spawn tile level and heading (Sim.reset). With
+        the curriculum, level None = a starting level (0..init_max_level) and
+        the auto-resets inside step() use each env's updated level; without
+        it, None = a random tile."""
         k = jax.random.split(rng, 6)
+        if self.curriculum and level is None:
+            level = jax.random.randint(jax.random.fold_in(rng, 7), (), 0, self.cfg.curriculum.init_max_level + 1)
         sim_state = self.sim.reset(k[0], joint_pos=self.q_stand, level=level, yaw=yaw)
         cmd, mode, offset, timer = self._sample_command(k[1])
         yaw_meas = self.sim.measure_yaw(sim_state, k[5])
@@ -163,6 +173,9 @@ class LocoEnv:
             "q_target": self.q_stand, "step": jp.zeros((), jp.int32),
             "rewards": {k_: jp.zeros(()) for k_ in self.cfg.rewards},
             "final_critic": jp.zeros(self.critic_size),
+            # curriculum: level, commanded distance, distance covered along the command
+            "level": jp.asarray(0 if level is None else level, jp.int32),
+            "cmd_dist": jp.zeros(()), "prog_dist": jp.zeros(()),
         }
         now = self.ctrl.actor_obs(gyro, grav, info["cmd_s"], phi, self.cfg.gait.f0,
                                   zeros_a, self.q_stand)
@@ -227,9 +240,17 @@ class LocoEnv:
         new_info["final_critic"] = critic
         obs = {"actor": hist.reshape(-1), "critic": critic, "est": self._est_target(priv)}
 
+        # curriculum: progress along the applied (ramped) command, body frame
+        c = ctl["cmd_s"][:2]
+        speed = jp.linalg.norm(c)
+        cmd_dist = info["cmd_dist"] + speed * self.dt
+        prog_dist = info["prog_dist"] + jp.dot(priv["base_linvel"][:2], c) / jp.maximum(speed, 1e-6) * self.dt
+        new_info.update(level=info["level"], cmd_dist=cmd_dist, prog_dist=prog_dist)
+        level = self._next_level(info["level"], done, cmd_dist, prog_dist, k_reset) if self.curriculum else None
+
         # auto-reset (brax style): swap in a fresh episode, keep terminal
         # reward/done/truncation and the final critic obs for bootstrap
-        reset = self.reset(k_reset)
+        reset = self.reset(k_reset, level=level)
         end = done | trunc
         sim_out = Sim.select(end, reset.sim, sim_state)
         sel = lambda r_, c_: jax.lax.select(end, r_, c_)
@@ -238,6 +259,17 @@ class LocoEnv:
         info_out["rewards"] = rewards
         obs_out = jax.tree_util.tree_map(sel, reset.obs, obs)
         return LocoState(sim_out, obs_out, reward, done, trunc, info_out)
+
+    def _next_level(self, level, fell, cmd_dist, prog_dist, rng):
+        """The level an env's next episode starts on (CurriculumConfig)."""
+        cc = self.cfg.curriculum
+        ratio = prog_dist / jp.maximum(cmd_dist, 1e-6)
+        judged = cmd_dist >= cc.min_cmd_dist
+        up = ~fell & judged & (ratio >= cc.promote)
+        down = fell | (judged & (ratio < cc.demote))
+        nxt = level + up.astype(jp.int32) - down.astype(jp.int32)
+        random = jax.random.randint(jax.random.fold_in(rng, 8), (), 0, self.n_levels)
+        return jp.where(nxt >= self.n_levels, random, jp.maximum(nxt, 0))
 
     # -------------------------------------------------------------- rewards
     def _rewards(self, priv, sim_state, cmd_s, a, raw, info, done):

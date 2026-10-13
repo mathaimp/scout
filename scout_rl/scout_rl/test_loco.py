@@ -321,6 +321,63 @@ def check_terrain_env():
           f"above ground, inside tiles; floor friction randomized")
 
 
+def check_curriculum():
+    # terrain curriculum: (1) level rules on synthetic episode ends, (2) the
+    # auto-reset spawns an env on its new level, (3) the critic's ground scan
+    # matches the terrain lookup
+    from dataclasses import replace
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.env import LocoEnv
+    from scout_rl.sim.config import TerrainConfig
+
+    base = LocoConfig()
+    env = LocoEnv(replace(base, sim=replace(base.sim, randomize=False, pushes=False, terrain=TerrainConfig())), 6)
+    assert env.curriculum and env.critic_size == LocoEnv(base, 1).critic_size + 36
+    L = env.n_levels
+    # level, fell, commanded m, covered m -> expected
+    cases = [(3, True, 5.0, 5.0, 2), (3, False, 5.0, 4.5, 4), (3, False, 5.0, 1.0, 2), (3, False, 5.0, 3.0, 3),
+             (3, False, 0.5, 0.0, 3), (0, True, 5.0, 0.0, 0), (0, False, 5.0, 1.0, 0)]
+    nxt = jax.jit(env._next_level)
+    for lv, fell, cd, pd, want in cases:
+        got = int(nxt(jp.int32(lv), jp.bool_(fell), jp.float32(cd), jp.float32(pd), jax.random.PRNGKey(lv)))
+        assert got == want, (lv, fell, cd, pd, got, want)
+    tops = {int(nxt(jp.int32(L - 1), jp.bool_(False), jp.float32(5.0), jp.float32(5.0), jax.random.PRNGKey(i)))
+            for i in range(40)}
+    assert tops <= set(range(L)) and len(tops) > 3, tops  # past the top: a random level
+
+    # (2) six envs on level 3, all at their last step: promote / demote / keep
+    n = 6
+    st = jax.jit(jax.vmap(lambda k: env.reset(k, level=3)))(jax.random.split(jax.random.PRNGKey(0), n))
+    starts = np.asarray(jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(1), 64)).info["level"])
+    assert starts.min() >= 0 and starts.max() <= base.curriculum.init_max_level and len(set(starts)) > 2
+    info = dict(st.info, step=jp.full(n, base.episode_steps - 1, jp.int32),
+                cmd_dist=jp.full(n, 5.0), prog_dist=jp.array([4.5, 4.5, 1.0, 1.0, 3.0, 3.0]))
+    st = jax.jit(jax.vmap(env.step))(st._replace(info=info), jp.zeros((n, env.action_size)))
+    assert np.asarray(st.truncation).all() and not np.asarray(st.done).any()
+    lv = np.asarray(st.info["level"])
+    assert list(lv) == [4, 4, 2, 2, 3, 3], lv
+    T = env.sim.terrain
+    y = np.asarray(st.sim.data.qpos[:, 1])
+    assert np.all(np.abs(y - lv * T.cfg.tile) <= T.cfg.tile / 2), (y, lv)  # spawned on that row
+    assert np.all(np.asarray(st.info["cmd_dist"]) == 0) and np.all(np.asarray(st.info["prog_dist"]) == 0)
+
+    # (3) scan = foot site height above the terrain at the grid points (numpy lookup)
+    p = jax.vmap(env.sim.privileged)(st.sim)
+    q = np.asarray(st.sim.data.qpos)
+    feet = np.asarray(st.sim.data.site_xpos)[:, np.asarray(env.sim.foot_site_ids)]
+    yaw = np.arctan2(2 * (q[:, 3] * q[:, 6] + q[:, 4] * q[:, 5]), 1 - 2 * (q[:, 5] ** 2 + q[:, 6] ** 2))
+    g = T.cfg.scan_spacing * np.array([-1.0, 0.0, 1.0])
+    grid = np.stack(np.meshgrid(g, g, indexing="ij"), -1).reshape(9, 2)
+    rot = np.stack([np.stack([np.cos(yaw), -np.sin(yaw)], -1), np.stack([np.sin(yaw), np.cos(yaw)], -1)], -2)
+    pts = feet[:, :, None, :2] + np.einsum("nij,kj->nki", rot, grid)[:, None]
+    want = feet[:, :, None, 2] - T.ground(pts[..., 0], pts[..., 1])
+    err = np.abs(np.asarray(p["foot_scan"]) - want).max()
+    assert err < 1e-4, err
+    assert np.allclose(np.asarray(p["foot_scan"])[:, :, 4], np.asarray(p["foot_height"]), atol=1e-5)  # centre = under the foot
+    print(f"curriculum check ok: promote / demote / keep / random past the top, auto-reset spawns on the new level, "
+          f"starts 0..{base.curriculum.init_max_level}; critic +36 ground scan (err {err * 1000:.4f} mm)")
+
+
 def check_stand_rewards():
     # standing terms: zero on four feet at the nominal height; one lifted foot
     # or a 12 mm too-tall stance is penalised — only at zero command
@@ -366,6 +423,31 @@ def check_stand_residuals():
     s_ = np.asarray(cfg.gait.res_scale) * cfg.gait.stand_res_frac * 1000
     print(f"stand residual check ok: authority {s_[0]:.0f} / {s_[1]:.0f} / {s_[2]:.0f} mm at zero command, "
           f"full {np.asarray(cfg.gait.res_scale) * 1000} mm walking")
+
+
+def check_step_height():
+    # step-height authority: action -1 / 0 / +1 -> apex (1 - dh_frac) / 1 / (1 + dh_up) x h0;
+    # the legacy gait (older policies) keeps +-dh_frac
+    from dataclasses import replace
+    from scout_rl.loco.config import LEGACY_GAIT, LocoConfig
+    from scout_rl.loco.controller import ACTION_SIZE, Controller
+
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    out = {}
+    for name, cfg in (("new", LocoConfig()), ("legacy", replace(LocoConfig(), gait=replace(LocoConfig().gait, **LEGACY_GAIT)))):
+        g = cfg.gait
+        ctrl = Controller(cfg, m)
+        st0 = dict(ctrl.init_state(jp.zeros(3), jp.array([0.0, 0.0, -1.0]), 0.0), act_level=jp.asarray(1.0))
+        z0 = float(np.asarray(ctrl.feet0)[:, 2].max())
+        fn = jax.jit(lambda st, a: ctrl.targets(st, a, jp.zeros(3), jp.asarray(1.0))[0])
+        for a_h, want in ((-1.0, 1 - g.dh_frac), (0.0, 1.0), (1.0, 1 + g.dh_up)):
+            a = jp.zeros(ACTION_SIZE).at[1].set(a_h)
+            apex = max(float(np.asarray(kin.legs_fk(fn(dict(st0, act_filt=a, phi=jp.asarray(p)), a)[-1], ctrl.geo))[:, 2].max())
+                       for p in np.linspace(0.0, 1.0, 201)) - z0
+            assert abs(apex - want * g.h0) < 1e-3, (name, a_h, apex, want * g.h0)
+            out[(name, a_h)] = apex
+    print("step height check ok: apex " + " / ".join(f"{out[('new', a)] * 100:.2f}" for a in (-1.0, 0.0, 1.0))
+          + " cm at action -1 / 0 / +1 (legacy gait: up to " + f"{out[('legacy', 1.0)] * 100:.2f} cm)")
 
 
 def check_gait_from_ckpt():
@@ -453,12 +535,14 @@ def main():
     check_joystick()
     check_stress_scenarios()
     check_stand_residuals()
+    check_step_height()
     check_gait_from_ckpt()
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping env check")
         return
     check_env()
     check_terrain_env()
+    check_curriculum()
     check_stand_rewards()
     check_runtime_parity()
     print("\nall loco checks passed")

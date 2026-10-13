@@ -6,10 +6,14 @@
 
 --terrain trains on the generated rough terrain (sim/terrain.py) instead of
 the plane; its map is seeded with --seed, so each seed sees a different map.
+Each env climbs the terrain levels by a curriculum (CurriculumConfig; the
+mean level is logged), and the critic also sees ground heights around the feet.
 
 --init starts from a checkpoint's networks (actor, critic, estimator,
 action noise) and observation normalizer, as a new run: fresh optimizer,
-step count from 0 (fine-tuning, or restarting a crashed run).
+step count from 0 (fine-tuning, or restarting a crashed run). If only the
+critic's input changed (a plane checkpoint into a --terrain run) the critic
+and its normalizer start fresh.
 
 The run is <name>_s<seed> (loco_v1_s0; a name already ending in _s<seed> is
 kept). Refuses to start if the run exists (--force to reuse it) or if the
@@ -57,7 +61,7 @@ LOG_ROOT, CKPT_ROOT = "logs", "checkpoints"
 # metric -> dashboard section ("rew/*" per-term rewards keep their prefix)
 _SECTIONS = {
     "reward": "env", "done_rate": "env", "trunc_rate": "env", "ends": "env",
-    "track_lin": "env", "value": "ppo", "std": "ppo", "pg": "ppo", "v_loss": "ppo",
+    "track_lin": "env", "level": "env", "value": "ppo", "std": "ppo", "pg": "ppo", "v_loss": "ppo",
     "entropy": "ppo", "est_loss": "ppo", "bound": "ppo", "kl": "ppo", "clip_frac": "ppo",
     "loss": "ppo", "grad_norm": "ppo", "lr": "ppo", "sps": "perf",
 }
@@ -110,10 +114,15 @@ def log_prob(a, mean, log_std):
 
 def load_init(path, params, norm):
     """Networks + normalizer from a checkpoint; every array must match the
-    shape of the freshly built ones (else the obs / network layout changed)."""
+    shape of the freshly built ones (else the obs / network layout changed),
+    except a critic whose input size changed: that one starts fresh."""
     if not os.path.isfile(path):
         raise SystemExit(f"--init {path}: no such checkpoint")
     p_init, n_init, meta = nets.load(path)
+    if np.shape(n_init["critic"]["mean"]) != np.shape(norm["critic"]["mean"]):
+        print(f"--init: critic input {np.shape(n_init['critic']['mean'])[0]} -> "
+              f"{np.shape(norm['critic']['mean'])[0]}: fresh critic", flush=True)
+        p_init, n_init = {**p_init, "critic": params["critic"]}, {**n_init, "critic": norm["critic"]}
     for what, new, old in (("params", params, p_init), ("norm", norm, n_init)):
         a, b = jax.tree_util.tree_flatten_with_path(new)[0], jax.tree_util.tree_flatten_with_path(old)[0]
         shapes_new = {jax.tree_util.keystr(k): np.shape(v) for k, v in a}
@@ -293,6 +302,8 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             "std": jp.mean(jp.exp(params["log_std"])),
             "ends": jp.sum(ends),
         })
+        if env.curriculum:
+            m["level"] = jp.mean(state.info["level"].astype(jp.float32))
         w = cfg.rewards
         for k_, v in batch["rewards"].items():
             m[f"rew/{k_}"] = jp.mean(v) * w[k_] * (1.0 if k_ == "termination" else env.dt)
@@ -331,6 +342,7 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
                            f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
                            f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
                            f"est {m['est_loss']:.4f}  bound {m['bound']:.3f}  "
+                           + (f"level {m['level']:.2f}  " if "level" in m else "") +
                            f"{100 * steps / (iters * T * n):5.1f}%  ETA {_hms(eta)}")
                 sys.stdout.flush()  # tqdm.write does not flush (pipes / nohup)
             if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:

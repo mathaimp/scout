@@ -73,7 +73,8 @@ class Sim:
         # allocate once; mjx.make_data inside traced code leaks tracers
         # through the warp allocation cache
         nacon = cfg.terrain.naconmax_per_env if self.terrain else cfg.naconmax_per_env
-        self._data_template = mjx.make_data(m, impl="warp", naconmax=nacon * n_envs, njmax=cfg.njmax)
+        njmax = cfg.terrain.njmax if self.terrain else cfg.njmax
+        self._data_template = mjx.make_data(m, impl="warp", naconmax=nacon * n_envs, njmax=njmax)
 
         # ids / addresses
         # the plane's "floor", or the terrain's heightfield blocks "floor_<i>"
@@ -99,6 +100,9 @@ class Sim:
         self.stand_pose = jp.array(m.key_qpos[0, C.QPOS_JOINT_START:])
         self.stand_height = float(m.key_qpos[0, 2])
         if self.terrain:
+            # ground scan around each foot (critic): 3 x 3 grid in the yaw frame
+            g = cfg.terrain.scan_spacing * jp.array([-1.0, 0.0, 1.0])
+            self._scan = jp.stack(jp.meshgrid(g, g, indexing="ij"), -1).reshape(9, 2)
             # spawning: tile table, and the feet's xy offsets from the base at the keyframe
             self._tile_centre = jp.asarray(self.terrain.tiles["centre"], jp.float32)
             self._tile_level = jp.asarray(self.terrain.tiles["level"], jp.int32)
@@ -331,7 +335,19 @@ class Sim:
             "foot_height": feet[:, 2] - self.ground(feet[:, 0], feet[:, 1]),
             "foot_vel": data.sensordata[self.foot_linvel_idx],
             "domain": state.domain,
+            **({"foot_scan": self.foot_scan(data)} if self.terrain else {}),
         }
+
+    def foot_scan(self, data):
+        """(4, 9) foot site height above the ground at a 3 x 3 grid
+        (TerrainConfig.scan_spacing, axes along the base's heading) around each foot."""
+        q = data.qpos[3:7]
+        yaw = jp.arctan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
+        c, s = jp.cos(yaw), jp.sin(yaw)
+        off = self._scan @ jp.array([[c, s], [-s, c]])  # (9, 2) in the world frame
+        feet = data.site_xpos[self.foot_site_ids]  # (4, 3)
+        pts = feet[:, None, :2] + off[None]
+        return feet[:, None, 2] - self.ground(pts[..., 0], pts[..., 1])
 
     @staticmethod
     def select(cond: jax.Array, on_true: SimState, on_false: SimState) -> SimState:

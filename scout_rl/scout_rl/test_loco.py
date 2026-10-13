@@ -5,6 +5,8 @@
 CPU checks always run; the env check needs a GPU visible to JAX.
 """
 
+import os
+
 import mujoco
 import numpy as np
 import warp as wp
@@ -289,6 +291,54 @@ def check_stand_rewards():
           f"off while walking")
 
 
+def check_stand_residuals():
+    # per-foot residual authority: stand_res_frac of res_scale at zero command
+    # (gait activation 0), the full res_scale while walking (activation 1)
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.controller import ACTION_SIZE, Controller
+
+    cfg = LocoConfig()
+    ctrl = Controller(cfg, mujoco.MjModel.from_xml_path(C.SCENE_XML))
+    st0 = ctrl.init_state(jp.zeros(3), jp.array([0.0, 0.0, -1.0]), 0.0)
+    ones = jp.zeros(ACTION_SIZE).at[2:].set(1.0)
+    for lvl, frac in ((0.0, cfg.gait.stand_res_frac), (1.0, 1.0)):
+        st = dict(st0, act_level=jp.asarray(lvl))
+        feet = []
+        for a in (jp.zeros(ACTION_SIZE), ones):
+            q, _, _ = ctrl.targets(dict(st, act_filt=a), a, jp.zeros(3), jp.asarray(lvl))
+            feet.append(np.asarray(kin.legs_fk(q[-1], ctrl.geo)))
+        moved = feet[1] - feet[0]  # gait offsets cancel; IK/FK are exact
+        assert np.allclose(moved, frac * np.asarray(cfg.gait.res_scale), atol=1e-5), (lvl, moved)
+    s_ = np.asarray(cfg.gait.res_scale) * cfg.gait.stand_res_frac * 1000
+    print(f"stand residual check ok: authority {s_[0]:.0f} / {s_[1]:.0f} / {s_[2]:.0f} mm at zero command, "
+          f"full {np.asarray(cfg.gait.res_scale) * 1000} mm walking")
+
+
+def check_gait_from_ckpt():
+    # a policy runs on the gait it was trained with: config.json next to the
+    # checkpoint; keys older runs lack fall back to their legacy values
+    import json
+    import tempfile
+    import warnings
+    from dataclasses import asdict, replace
+    from scout_rl.loco.config import LEGACY_GAIT, LocoConfig, gait_from_ckpt
+
+    base = LocoConfig()
+    with tempfile.TemporaryDirectory() as d:
+        ckpt = os.path.join(d, "ckpt_1.npz")
+        new = replace(base, gait=replace(base.gait, stand_res_frac=0.3, h0=0.04))
+        old = {k: v for k, v in asdict(base.gait).items() if k not in LEGACY_GAIT}
+        for saved, want in ((asdict(new.gait), new.gait), (old, replace(base.gait, **LEGACY_GAIT))):
+            with open(os.path.join(d, "config.json"), "w") as f:
+                json.dump({"loco": {"gait": saved}}, f)
+            assert gait_from_ckpt(base, ckpt).gait == want, gait_from_ckpt(base, ckpt).gait
+        os.remove(os.path.join(d, "config.json"))
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            assert gait_from_ckpt(base, ckpt).gait == replace(base.gait, **LEGACY_GAIT) and w
+    print(f"gait-from-checkpoint check ok: saved gait restored, missing keys -> legacy {LEGACY_GAIT}")
+
+
 def check_runtime_parity():
     # the deployment runtime, fed only what the robot has (IMU gyro/gravity,
     # compass yaw, stick command), must reproduce the training env's policy
@@ -348,6 +398,8 @@ def main():
     check_heading_hold()
     check_joystick()
     check_stress_scenarios()
+    check_stand_residuals()
+    check_gait_from_ckpt()
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping env check")
         return

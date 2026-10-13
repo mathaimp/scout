@@ -33,7 +33,7 @@ import mujoco
 
 from scout_rl import constants as C
 from scout_rl.loco import gait as gait_fn
-from scout_rl.loco.config import LocoConfig
+from scout_rl.loco.config import LocoConfig, gait_from_ckpt
 from scout_rl.loco.env import FOOT_GEOMS, LocoEnv
 from scout_rl.loco.networks import load_actor
 
@@ -45,8 +45,8 @@ FEET = "FL FR BL BR"
 class Nominal:
     """n envs in the nominal sim with jitted reset / step / privileged."""
 
-    def __init__(self, n):
-        cfg = LocoConfig()
+    def __init__(self, n, gait=None):
+        cfg = LocoConfig() if gait is None else replace(LocoConfig(), gait=gait)
         self.cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
         self.n = n
         self.env = LocoEnv(self.cfg, n)
@@ -71,6 +71,18 @@ class Nominal:
             st = self.pin(self.step(st, a), cmd)
             if t >= SKIP:
                 yield st, a, self.priv(st.sim)
+
+
+_NOMINAL = {}
+
+
+def nominal(n, path=None):
+    """Nominal(n) on the gait `path` was trained with (default gait for None /
+    "zero"); cached, so checkpoints with the same gait share one compile."""
+    gait = LocoConfig().gait if path is None else gait_from_ckpt(LocoConfig(), path).gait
+    if (n, gait) not in _NOMINAL:
+        _NOMINAL[(n, gait)] = Nominal(n, gait)
+    return _NOMINAL[(n, gait)]
 
 
 def expand(targets):
@@ -101,8 +113,9 @@ def policy(path, n, action_size):
 def cmd_stand(targets):
     """Zero command: body height, fraction of time each foot is in contact
     (a lifted foot = tripod), roll/pitch sway (rad/s)."""
-    D = Nominal(8)
+    D = nominal(8)
     for label, path in expand(targets):
+        D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
         c, h, w = [], [], []
         for _, _, p in D.run(pol, (0.0, 0.0, 0.0), 400):
@@ -117,11 +130,12 @@ def cmd_stand(targets):
 def cmd_height(targets):
     """Per command: body height, the policy's z offset per foot (mm, + = foot
     pushed down = body up), contact in the stance / swing phase, vz RMS."""
-    D = Nominal(16)
+    D = nominal(16)
     offs = jp.array(D.cfg.gait.offsets)
     phases = jax.jit(jax.vmap(gait_fn.leg_phases, (0, None)))
     print(f"h_nom {D.env.h_nom * 1000:.1f} mm")
     for label, path in expand(targets):
+        D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
         for name, cmd in (("stand", (0.0, 0.0, 0.0)), ("fwd .3", (0.3, 0.0, 0.0)), ("fwd .5", (0.5, 0.0, 0.0))):
             H, DZ, CS, CW, VZ = [], [], [], [], []
@@ -149,7 +163,7 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
     foot site, base frame, + = toe); gait outputs (raw df / dh means, RMS
     residual, step frequency). Then vz / height per bin of the half-cycle
     (phi mod 0.5; 0 = the FL/BR pair starts stance)."""
-    D = Nominal(32)
+    D = nominal(32)
     m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
     weight = float(m.body_subtreemass[1]) * 9.81
     gids = [m.geom(g).id for g in FOOT_GEOMS]
@@ -172,6 +186,7 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
                 "fvz": d.sensordata[sim.foot_linvel_idx][:, 2]}
 
     for label, path in expand(targets):
+        D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
         for v in speeds:
             r = {k: [] for k in ("vz", "h", "phi", "con", "fvz", "fz", "lx", "a", "res")}
@@ -209,9 +224,10 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
 def cmd_actions(targets):
     """Raw policy outputs (before the +-1 clip), mean over envs and time:
     df, dh, then x y z per foot. |a| > 1 = parked past the clip."""
-    D = Nominal(16)
+    D = nominal(16)
     np.set_printoptions(precision=2, suppress=True, linewidth=200)
     for label, path in expand(targets):
+        D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
         for name, cmd in (("stand", (0.0, 0.0, 0.0)), ("fwd .3", (0.3, 0.0, 0.0))):
             A = np.stack([np.asarray(a) for _, a, _ in D.run(pol, cmd, 300)]).reshape(-1, D.env.action_size)
@@ -222,11 +238,12 @@ def cmd_actions(targets):
 def cmd_rewards(targets):
     """Weighted reward terms (per second) while standing: the policy as is,
     and with its four z offsets zeroed (is the stance it found worth it?)."""
-    D = Nominal(16)
+    D = nominal(16)
     w = D.cfg.rewards
     zmask = jp.ones(D.env.action_size).at[jp.array([4, 7, 10, 13])].set(0.0)
     rows = {}
     for label, path in expand(targets):
+        D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
         for var, mask in (("policy", None), ("z=0", zmask)):
             acc = {}

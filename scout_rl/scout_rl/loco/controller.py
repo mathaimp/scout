@@ -113,7 +113,11 @@ class Controller:
         f = g.f0 + g.f_gain * speed + g.df_max * acts[:, 0]
         phis = state["phi"] + jp.cumsum(f) * self.dt_phys
         h = g.h0 * (1.0 + g.dh_frac * acts[:, 1]) * lvls
-        res = acts[:, 2:].reshape(-1, 4, 3) * self.res_scale
+        # residual authority shrinks with gait activation: at zero command the
+        # feet may only trim the stance (sag, calibration), not re-pose it
+        # (mesh-foot runs v8-v11 parked their standing residuals at the limits)
+        res_frac = g.stand_res_frac + (1.0 - g.stand_res_frac) * lvls
+        res = acts[:, 2:].reshape(-1, 4, 3) * self.res_scale * res_frac[:, None, None]
 
         def one(phi, f_k, h_k, cmd_k, res_k):
             d = gait_fn.stride_vectors(cmd_k, self.r_xy, g.duty / f_k)

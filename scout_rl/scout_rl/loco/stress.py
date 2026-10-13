@@ -284,8 +284,10 @@ def run_group(name, ckpt, per, outdir):
     from scout_rl.loco.evaluate import rollout, summarize
     from scout_rl.loco.networks import load_actor
 
+    from scout_rl.loco.config import gait_from_ckpt
+
     g = GROUPS[name]
-    cfg = group_config(g)
+    cfg = gait_from_ckpt(group_config(g), ckpt)  # the generator rows run on the same gait
     n = per * 4 * len(C_SCHEDULES) if g.get("schedule") else len(g["scen"]) * len(g["cmds"]) * per
     env = LocoEnv(cfg, n)
     if g.get("schedule"):

@@ -1,6 +1,9 @@
 """Phase-2 locomotion config: gait generator, commands, rewards, PPO."""
 
-from dataclasses import dataclass, field, replace
+import json
+import os
+import warnings
+from dataclasses import dataclass, field, fields, replace
 
 from scout_rl.sim.config import SimConfig
 
@@ -28,6 +31,7 @@ class GaitConfig:
     h0: float = 0.035  # m, nominal swing apex
     dh_frac: float = 0.5  # policy step-height authority (h in [0.5, 1.5] h0)
     res_scale: tuple = (0.03, 0.03, 0.02)  # m, per-foot xyz residual authority
+    stand_res_frac: float = 0.2  # fraction of res_scale at zero command (+-6 / 6 / 4 mm)
     action_tau: float = 0.03  # s, first-order filter on policy outputs
     # gait activation: feet only lift when a command asks for motion;
     # ramps smoothly so starting/stopping never steps the targets
@@ -122,7 +126,7 @@ class PPOConfig:
     # return no longer depends on the action, so nothing else does (rl_games'
     # bounds loss; v10 held its standing residuals at ~1.2-1.3)
     bound_coef: float = 0.01
-    bound_soft: float = 1.1
+    bound_soft: float = 0.9  # inside the +-1 clip (1.1 let v11 park its standing residuals at ~1.1-1.3)
     est_coef: float = 1.0  # estimator supervised loss weight
     lr: float = 1e-3
     # starting lr with --init: a trained policy's std is small (v7: 0.13), so 1e-3
@@ -146,6 +150,27 @@ class PPOConfig:
     ckpt_every: int = 200
     name: str = ""  # run: logs/<name>/ and checkpoints/<name>/ (loco/train.py)
     init: str = ""  # checkpoint to start from (--init), recorded in config.json
+
+
+# gait fields added after older runs were trained, at the value those runs used
+# (their config.json lacks the key)
+LEGACY_GAIT = {"stand_res_frac": 1.0}
+
+
+def gait_from_ckpt(cfg: LocoConfig, ckpt: str) -> LocoConfig:
+    """`cfg` with the gait the checkpoint was trained with (from config.json in
+    its folder), so a policy always runs on its own trajectory generator: gait
+    changes in this file must not silently change older policies."""
+    path = os.path.join(os.path.dirname(os.path.abspath(ckpt)), "config.json")
+    if not os.path.isfile(path):
+        warnings.warn(f"{path} missing: running {ckpt} with the legacy gait defaults")
+        saved = {}
+    else:
+        with open(path) as f:
+            saved = json.load(f)["loco"]["gait"]
+    known = {f.name for f in fields(GaitConfig)}
+    kw = {**LEGACY_GAIT, **{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in known}}
+    return replace(cfg, gait=replace(cfg.gait, **kw))
 
 
 def v2_conditions(cfg: LocoConfig) -> LocoConfig:

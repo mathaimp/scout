@@ -214,7 +214,10 @@ def main():
     if args.open_loop:
         tables.append(eval_loco(cfg, args.per_cmd, None, "generator only (zero action)")[1])
     if args.ckpt:
-        tables.append(eval_loco(cfg, args.per_cmd, load_loco_policy(args.ckpt), f"policy {args.ckpt}")[1])
+        from scout_rl.loco.config import gait_from_ckpt
+
+        tables.append(eval_loco(gait_from_ckpt(cfg, args.ckpt), args.per_cmd, load_loco_policy(args.ckpt),
+                                f"policy {args.ckpt}")[1])
     if args.out and tables:
         flags = " ".join(f"--{k.replace('_', '-')}" for k in ("v2_conditions", "nominal", "open_loop")
                          if getattr(args, k))

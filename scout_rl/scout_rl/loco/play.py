@@ -94,6 +94,10 @@ def main():
     cfg = LocoConfig()
     if args.nominal:
         cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
+    if not args.open_loop:
+        from scout_rl.loco.config import gait_from_ckpt
+
+        cfg = gait_from_ckpt(cfg, args.ckpt)
     env = LocoEnv(cfg, 1)
     step = jax.jit(env.step)
     reset = jax.jit(env.reset)

@@ -23,15 +23,18 @@ import numpy as np
 
 from scout_rl import constants as C
 from scout_rl.loco import networks as nets
-from scout_rl.loco.config import LocoConfig
+from scout_rl.loco.config import LocoConfig, gait_from_ckpt
 from scout_rl.loco.controller import Controller
 
 
 class Runtime:
     def __init__(self, ckpt: str | None = None, cfg: LocoConfig | None = None,
                  params=None, norm=None):
-        """Policy from `ckpt`, or from (params, norm) directly (tests)."""
-        self.cfg = cfg or LocoConfig()
+        """Policy from `ckpt` (with the gait it was trained with), or from
+        (params, norm) directly (tests)."""
+        if cfg is None:
+            cfg = gait_from_ckpt(LocoConfig(), ckpt) if ckpt is not None else LocoConfig()
+        self.cfg = cfg
         self.ctrl = Controller(self.cfg, mujoco.MjModel.from_xml_path(C.SCENE_XML))
         if ckpt is not None:
             params, norm, _ = nets.load(ckpt)

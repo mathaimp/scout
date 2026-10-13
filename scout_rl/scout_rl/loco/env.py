@@ -194,7 +194,9 @@ class LocoEnv:
         nan = jp.any(jp.isnan(sim_state.data.qpos))
         done = tilt_bad | low | nan
         step = info["step"] + 1
-        trunc = (step >= cfg.episode_steps) & ~done
+        # leaving the terrain map ends the episode like a time-out (bootstrapped,
+        # not a failure): beyond the heightfield there is no ground
+        trunc = ((step >= cfg.episode_steps) | self.sim.near_edge(sim_state.data.qpos)) & ~done
 
         rewards = self._rewards(priv, sim_state, ctl["cmd_s"], ctl["last_action"], action, info, done)
         w = cfg.rewards

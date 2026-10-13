@@ -23,6 +23,7 @@ from scout_rl.sim import domain as dom_fn
 from scout_rl.sim import imu as imu_fn
 from scout_rl.sim import servo as servo_fn
 from scout_rl.sim.config import SimConfig
+from scout_rl.sim.terrain import Terrain
 
 # warp + numpy >= 1.24 compatibility
 np.bool = np.bool_
@@ -44,7 +45,8 @@ class SimState(NamedTuple):
 class Sim:
     def __init__(self, cfg: SimConfig, n_envs: int = 1):
         self.cfg = cfg
-        m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+        self.terrain = Terrain(cfg.terrain) if cfg.terrain is not None else None
+        m = self.terrain.build_model() if self.terrain else mujoco.MjModel.from_xml_path(C.SCENE_XML)
         m.opt.timestep = cfg.physics_dt
 
         # actuators become pure torque motors: the servo law (sim/servo.py)
@@ -70,9 +72,8 @@ class Sim:
         )
         # allocate once; mjx.make_data inside traced code leaks tracers
         # through the warp allocation cache
-        self._data_template = mjx.make_data(
-            m, impl="warp", naconmax=cfg.naconmax_per_env * n_envs, njmax=cfg.njmax
-        )
+        nacon = cfg.terrain.naconmax_per_env if self.terrain else cfg.naconmax_per_env
+        self._data_template = mjx.make_data(m, impl="warp", naconmax=nacon * n_envs, njmax=cfg.njmax)
 
         # ids / addresses
         self.floor_geom_id = m.geom("floor").id
@@ -95,6 +96,15 @@ class Sim:
         self.joint_upper = jp.array(m.jnt_range[1:, 1])
         self.stand_pose = jp.array(m.key_qpos[0, C.QPOS_JOINT_START:])
         self.stand_height = float(m.key_qpos[0, 2])
+        if self.terrain:
+            # spawning: tile table, and the feet's xy offsets from the base at the keyframe
+            self._tile_centre = jp.asarray(self.terrain.tiles["centre"], jp.float32)
+            self._tile_level = jp.asarray(self.terrain.tiles["level"], jp.int32)
+            d = mujoco.MjData(m)
+            d.qpos[:] = m.key_qpos[0]
+            d.qpos[:3] = 0.0
+            mujoco.mj_kinematics(m, d)
+            self._feet_xy = jp.asarray(d.site_xpos[[m.site(n).id for n in C.FOOT_SITES], :2], jp.float32)
 
         self._max_act_delay = cfg.max_action_delay_steps
         self._max_imu_delay = cfg.max_imu_delay_steps
@@ -103,17 +113,52 @@ class Sim:
         )
 
     # ------------------------------------------------------------------
+    def ground(self, x, y):
+        """Ground height under (x, y): 0 on the plane, the terrain surface otherwise."""
+        if self.terrain is None:
+            return jp.zeros(jp.broadcast_shapes(jp.shape(x), jp.shape(y)))
+        return self.terrain.ground(x, y, xp=jp)
+
+    def near_edge(self, qpos):
+        """Base within TerrainConfig.edge_stop of the heightfield's edge (False on the plane)."""
+        if self.terrain is None:
+            return jp.zeros((), bool)
+        t, m = self.terrain, self.cfg.terrain.edge_stop
+        x, y = qpos[0], qpos[1]
+        return (x < t.x[0] + m) | (x > t.x[-1] - m) | (y < t.y[0] + m) | (y > t.y[-1] - m)
+
+    def _spawn(self, rng, level):
+        """Terrain spawn: (x, y, yaw, ground) on a tile of `level` (None: any
+        tile), anywhere inside its margin, random heading; ground = the highest
+        point under the base and the four feet, so nothing starts buried."""
+        k_t, k_p, k_y = jax.random.split(rng, 3)
+        n = self._tile_level.shape[0]
+        if level is None:
+            tile = jax.random.randint(k_t, (), 0, n)
+        else:  # uniform among the tiles of that level
+            p = (self._tile_level == level).astype(jp.float32)
+            tile = jax.random.choice(k_t, n, p=p / jp.sum(p))
+        half = self.cfg.terrain.tile / 2 - self.cfg.terrain.spawn_margin
+        xy = self._tile_centre[tile] + jax.random.uniform(k_p, (2,), minval=-half, maxval=half)
+        yaw = jax.random.uniform(k_y, (), minval=-jp.pi, maxval=jp.pi)
+        c, s = jp.cos(yaw), jp.sin(yaw)
+        pts = jp.concatenate([jp.zeros((1, 2)), self._feet_xy @ jp.array([[c, s], [-s, c]])], 0) + xy
+        return xy, yaw, jp.max(self.ground(pts[:, 0], pts[:, 1]))
+
     def reset(
         self,
         rng: jax.Array,
         joint_pos: jax.Array | None = None,
         base_height: float | None = None,
+        level: jax.Array | None = None,
     ) -> SimState:
         """Fresh episode at `joint_pos` (default: stand keyframe).
 
         The joints start where the servos would actually hold them
         (command + calibration offset), and every history buffer starts
-        full of the initial values — no startup transients.
+        full of the initial values — no startup transients. On terrain the
+        robot spawns on a random tile (of `level`, if given) with a random
+        heading, `base_height` above the highest ground under it.
         """
         domain = dom_fn.sample_domain(rng, self.cfg)
         target = self.stand_pose if joint_pos is None else joint_pos
@@ -122,6 +167,10 @@ class Sim:
 
         qpos = jp.array(self.mj_model.key_qpos[0])
         qpos = qpos.at[2].set(self.stand_height if base_height is None else base_height)
+        if self.terrain:  # separate key: the plane's draws stay exactly as before
+            xy, yaw, g = self._spawn(jax.random.fold_in(rng, 1), level)
+            qpos = qpos.at[:2].set(xy).at[2].add(g)
+            qpos = qpos.at[3:7].set(jp.array([jp.cos(yaw / 2), 0.0, 0.0, jp.sin(yaw / 2)]))
         qpos = qpos.at[C.QPOS_JOINT_START:].set(q0)
         data = self._data_template.replace(
             qpos=qpos, qvel=jp.zeros(self.mj_model.nv), ctrl=jp.zeros(self.mj_model.nu)
@@ -263,16 +312,17 @@ class Sim:
         data = state.data
         rot = data.site_xmat[self.imu_site_id].reshape(3, 3)
         foot_force = data.sensordata[self.foot_force_idx]  # (4, 3)
+        feet = data.site_xpos[self.foot_site_ids]  # (4, 3)
         return {
             "base_linvel": rot.T @ data.sensordata[self.linvel_idx],
             "base_angvel": imu_fn.true_gyro(data, self.gyro_idx),
             "gravity": imu_fn.true_gravity(data, self.imu_site_id),
-            "base_height": data.qpos[2],
+            "base_height": data.qpos[2] - self.ground(data.qpos[0], data.qpos[1]),  # above the ground below
             "joint_pos": data.qpos[C.QPOS_JOINT_START:],
             "joint_vel": data.qvel[C.QVEL_JOINT_START:],
             "torque": state.torque,
             "foot_contact": (foot_force[:, 2] < -1.0).astype(jp.float32),
-            "foot_height": data.site_xpos[self.foot_site_ids][:, 2],
+            "foot_height": feet[:, 2] - self.ground(feet[:, 0], feet[:, 1]),
             "foot_vel": data.sensordata[self.foot_linvel_idx],
             "domain": state.domain,
         }

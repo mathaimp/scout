@@ -167,13 +167,16 @@ class TerrainConfig:
     tile: float = 4.0  # m, square spawn tiles (rows = levels, columns = copies)
     levels: int = 10  # rows: 0 = almost flat, levels - 1 = the targets
     copies: int = 10  # tiles per row
-    border: float = 2.0  # m of flat ground around the grid
+    border: float = 3.0  # m of flat ground around the grid
+    edge_stop: float = 1.0  # m, episodes end (as a time-out) this close to the map edge
     res: float = 0.05  # m, heightfield spacing (2 cm made MJX drop contacts)
     rough_amp: tuple = (0.005, 0.04)  # m, uniform 0..amp per vertex, level 0 -> top
     slope_deg: tuple = (0.0, 10.0)  # undulation steepness (95th percentile), level 0 -> top
     wavelength: tuple = (1.0, 3.0)  # m, undulation band
     blend: float = 0.5  # m, amplitudes ramp between neighbouring rows over this
     seed: int = 0
+    spawn_margin: float = 0.5  # m, keep spawns this far inside their tile
+    naconmax_per_env: int = 32  # contacts per env on terrain (16 overflowed on rough ground)
 
 
 @dataclass(frozen=True)
@@ -191,7 +194,11 @@ class SimConfig:
     # nominal transport delay used when randomize=False (centre of range)
     nominal_action_delay_s: float = 0.076
 
-    # MJX warp allocation (per env)
+    # None = the flat plane (assets/worlds/plane.xml); else the generated
+    # rough terrain (sim/terrain.py): random spawns, terrain-relative heights
+    terrain: TerrainConfig | None = None
+
+    # MJX warp allocation (per env; terrain uses TerrainConfig.naconmax_per_env)
     naconmax_per_env: int = 16
     njmax: int = 96
 

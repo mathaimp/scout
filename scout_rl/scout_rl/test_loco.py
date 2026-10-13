@@ -267,6 +267,58 @@ def check_env():
           f"zero command holds the stand pose (max dq {dq:.1e})")
 
 
+def check_terrain_env():
+    # terrain in the env: (1) a terrain with zero amplitudes behaves like the
+    # plane (spawning, relative heights, contacts at 5 cm resolution), (2) on
+    # the real terrain nothing spawns buried and spawns stay inside their
+    # tiles, (3) floor-friction randomization reaches the heightfield
+    from dataclasses import replace
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.env import LocoEnv
+    from scout_rl.sim.config import TerrainConfig
+
+    base = LocoConfig()
+    nominal = replace(base, sim=replace(base.sim, randomize=False, pushes=False))
+    flat = TerrainConfig(rough_amp=(0.0, 0.0), slope_deg=(0.0, 0.0))
+    n, res = 32, {}
+    for name, cfg in (("plane", nominal), ("flat terrain", replace(nominal, sim=replace(nominal.sim, terrain=flat)))):
+        env = LocoEnv(cfg, n)
+        reset, step, priv = jax.jit(jax.vmap(env.reset)), jax.jit(jax.vmap(env.step)), jax.jit(jax.vmap(env.sim.privileged))
+        st = reset(jax.random.split(jax.random.PRNGKey(0), n))
+        cmd = jp.tile(jp.array([0.3, 0.0, 0.0]), (n, 1))
+        h, c, vx, fell = [], [], [], np.zeros(n, bool)
+        for t in range(300):  # bare generator (zero action), 6 s forward at 0.3 m/s
+            info = dict(st.info, cmd=cmd, mode=jp.zeros_like(st.info["mode"]), timer=jp.full_like(st.info["timer"], 10**6))
+            st = step(st._replace(info=info), jp.zeros((n, env.action_size)))
+            fell |= np.asarray(st.done)
+            if t >= 100:
+                p = priv(st.sim)
+                h.append(np.asarray(p["base_height"])); c.append(np.asarray(p["foot_contact"]))
+                vx.append(np.asarray(p["base_linvel"][:, 0]))
+        res[name] = (np.mean(h), np.mean(c), np.mean(vx), fell.sum())
+    (h0, c0, v0, f0), (h1, c1, v1, f1) = res["plane"], res["flat terrain"]
+    # the bare generator is a marginal open-loop walker: on a flat 5 cm heightfield it
+    # occasionally falls where the plane never makes it (triangle edges under a
+    # sliding foot; seen 1/8 to 1/32 in the spike), so allow one in 32
+    assert f0 == 0 and f1 <= 1 and abs(h1 - h0) < 0.003 and abs(c1 - c0) < 0.05 and abs(v1 - v0) < 0.03, res
+
+    env = LocoEnv(replace(base, sim=replace(base.sim, terrain=TerrainConfig())), 256)
+    st = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(1), 256))
+    p = jax.vmap(env.sim.privileged)(st.sim)
+    sole = np.asarray(p["foot_height"]) - np.asarray(env.sole)  # sole bottom above the ground below it
+    assert sole.min() > -1e-3, sole.min()  # nothing starts buried
+    q = np.asarray(st.sim.data.qpos)
+    T = env.sim.terrain
+    off = np.abs(q[:, None, :2] - T.tiles["centre"][None]).max(-1).min(-1)  # distance to the nearest tile centre
+    assert off.max() <= T.cfg.tile / 2 - T.cfg.spawn_margin + 1e-4, off.max()
+    floor = env.sim.mj_model.geom("floor").id
+    mf = jax.vmap(env.sim.model_for)(st.sim.domain).geom_friction[:, floor, 0]
+    assert np.allclose(mf, st.sim.domain["floor_friction"]), "floor friction randomization misses the heightfield"
+    print(f"terrain env check ok: flat terrain = plane (falls {f1} vs {f0} of {n}, height {h1 * 1000:.1f} vs {h0 * 1000:.1f} mm, contact "
+          f"{c1:.2f} vs {c0:.2f}, vx {v1:.3f} vs {v0:.3f}); terrain spawns: lowest sole {sole.min() * 1000:.1f} mm "
+          f"above ground, inside tiles; floor friction randomized")
+
+
 def check_stand_rewards():
     # standing terms: zero on four feet at the nominal height; one lifted foot
     # or a 12 mm too-tall stance is penalised — only at zero command
@@ -404,6 +456,7 @@ def main():
         print("\nno GPU visible to JAX — skipping env check")
         return
     check_env()
+    check_terrain_env()
     check_stand_rewards()
     check_runtime_parity()
     print("\nall loco checks passed")

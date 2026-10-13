@@ -2,7 +2,10 @@
 
     python -m scout_rl.loco.train --name loco_v1 [--seed 0] [--steps 200000000]
         [--wandb-mode online|offline|disabled] [--wandb-project scout_rl] [--force]
-        [--init checkpoints/<run>/ckpt_N.npz]
+        [--init checkpoints/<run>/ckpt_N.npz] [--terrain]
+
+--terrain trains on the generated rough terrain (sim/terrain.py) instead of
+the plane; its map is seeded with --seed, so each seed sees a different map.
 
 --init starts from a checkpoint's networks (actor, critic, estimator,
 action noise) and observation normalizer, as a new run: fresh optimizer,
@@ -382,6 +385,7 @@ def main():
     p.add_argument("--wandb-entity", default=PPOConfig.wandb_entity)
     p.add_argument("--force", action="store_true", help="reuse an existing run name (overwrites its files)")
     p.add_argument("--init", default="", help="start from this checkpoint's networks + normalizer")
+    p.add_argument("--terrain", action="store_true", help="train on the rough terrain (map seeded with --seed)")
     args = p.parse_args()
     if args.init and not os.path.isfile(args.init):
         p.error(f"--init {args.init}: no such checkpoint")
@@ -389,7 +393,12 @@ def main():
     ppo = replace(PPOConfig(), name=name, total_steps=args.steps, n_envs=args.envs,
                   seed=args.seed, init=args.init, wandb_mode=args.wandb_mode,
                   wandb_project=args.wandb_project, wandb_entity=args.wandb_entity)
-    train(LocoConfig(), ppo)
+    cfg = LocoConfig()
+    if args.terrain:
+        from scout_rl.sim.config import TerrainConfig
+
+        cfg = replace(cfg, sim=replace(cfg.sim, terrain=TerrainConfig(seed=args.seed)))
+    train(cfg, ppo)
 
 
 if __name__ == "__main__":

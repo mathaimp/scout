@@ -28,6 +28,7 @@ os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 import numpy as np
 import warp as wp
 
+wp.config.quiet = True  # no init banner or per-module "load ... took X ms" lines
 wp.init()
 import jax.numpy as jp
 

@@ -1,7 +1,0 @@
-pybullet
-numpy<2
-gymnasium
-matplotlib
-# Ros build Deps
-colcon-common-extensions
-lark

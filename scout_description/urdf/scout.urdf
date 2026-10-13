@@ -10,11 +10,8 @@
   spot_mini_mini; hip inertial origin, joint limits and gear friction as in
   the MJCF). Change the MJCF first, then mirror it here.
 
-  Generated files (regenerate after editing, from src/scout/):
+  Generated file (regenerate after editing, from src/scout/):
     xacro scout_description/urdf/scout.urdf.xacro -o scout_description/urdf/scout.urdf
-    xacro scout_description/urdf/scout.urdf.xacro pybullet:=true -o scout_description/urdf/scout_pybullet.urdf
-  pybullet:=true makes the main body the root link (an empty root would be a
-  fixed base in PyBullet) and drops the IMU and ros2_control blocks.
 -->
   <material name="Purple">
     <color rgba="0.7 0.4 1.0 1"/>
@@ -130,6 +127,8 @@
       <gz_frame_id>imu_link</gz_frame_id>
     </sensor>
   </gazebo>
+  <!-- Robot description -->
+  <!-- STATIC Links -->
   <link name="base_link"/>
   <link name="base_inertia">
     <visual>

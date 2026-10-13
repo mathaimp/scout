@@ -4,7 +4,8 @@
         [--wandb-mode online|offline|disabled] [--wandb-project scout_rl]
 
 Metrics stream live to Weights & Biases (run name = logdir name); the
-console prints a summary line every log_every iterations.
+console prints a summary line (with ETA) every log_every iterations, under a
+progress bar when running in a terminal.
 
 rsl_rl-style PPO: adaptive learning rate from the KL of each minibatch,
 clipped value loss, time-out bootstrapping from the final critic obs.
@@ -14,6 +15,7 @@ The estimator's supervised loss is optimized jointly.
 import argparse
 import json
 import os
+import sys
 import time
 from dataclasses import asdict, replace
 
@@ -24,6 +26,7 @@ wp.init()
 import jax
 import jax.numpy as jp
 import optax
+from tqdm import tqdm
 
 from scout_rl.loco import networks as nets
 from scout_rl.loco.config import LocoConfig, PPOConfig
@@ -77,6 +80,7 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
     os.makedirs(ppo.logdir, exist_ok=True)
     with open(os.path.join(ppo.logdir, "config.json"), "w") as f:
         json.dump({"loco": asdict(cfg), "ppo": asdict(ppo)}, f, indent=1, default=str)
+    tty = sys.stderr.isatty()  # before wandb redirects stderr into a pipe
     logger = WandbLogger(cfg, ppo)
 
     n, T = ppo.n_envs, ppo.unroll
@@ -235,10 +239,19 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
     print("compiling (a few minutes)...", flush=True)
     t0 = last = time.time()
     ok = False
+    # env steps, on stderr; hidden when stderr is not a terminal (nohup /
+    # `2>&1 | tee`), the summary lines carry the ETA there. Opened after the
+    # first iteration so the JIT compile does not skew the rate.
+    bar = None
     try:
         for it in range(iters):
             params, opt_state, norm, state, rng, m = iteration(params, opt_state, norm, state, rng)
             steps = (it + 1) * T * n
+            if bar is None:
+                bar = tqdm(total=iters * T * n, initial=steps, unit="step", unit_scale=True,
+                           mininterval=2.0, dynamic_ncols=True, disable=not tty)
+            else:
+                bar.update(T * n)
             if it % ppo.log_every == 0 or it == iters - 1:
                 m = {k: float(v) for k, v in jax.device_get(m).items()}
                 now = time.time()
@@ -246,17 +259,32 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
                 m["track_lin"] = m["rew/track_lin"] / (cfg.rewards["track_lin"] * env.dt)
                 last = now
                 logger.log(steps, m)
-                print(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {m['sps']:7.0f}  rew {m['reward']:.4f}  "
-                      f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
-                      f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
-                      f"est {m['est_loss']:.4f}  bound {m['bound']:.3f}", flush=True)
+                eta = (iters * T * n - steps) / m["sps"] if m["sps"] else float("nan")
+                tqdm.write(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {m['sps']:7.0f}  rew {m['reward']:.4f}  "
+                           f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
+                           f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
+                           f"est {m['est_loss']:.4f}  bound {m['bound']:.3f}  "
+                           f"{100 * steps / (iters * T * n):5.1f}%  ETA {_hms(eta)}")
+                sys.stdout.flush()  # tqdm.write does not flush (pipes / nohup)
             if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
                 nets.save(os.path.join(ppo.logdir, f"ckpt_{steps}.npz"), params, norm,
                           {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})
+        if bar is not None:
+            bar.close()
         print(f"done in {(time.time() - t0)/60:.1f} min", flush=True)
         ok = True
     finally:
+        if bar is not None:
+            bar.close()  # no-op if already closed
         logger.finish(ok)  # crashed / interrupted runs show as failed in wandb
+
+
+def _hms(s):
+    if not np.isfinite(s):
+        return "--"
+    h, mnt = divmod(int(s) // 60, 60)
+    return f"{h}h{mnt:02d}m" if h else f"{mnt}m{int(s) % 60:02d}s"
+
 
 def main():
     p = argparse.ArgumentParser()

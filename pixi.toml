@@ -31,6 +31,7 @@ ros-jazzy-ros-gz-image = ">=1.0.7,<2"
 ros-jazzy-joy = ">=3.3.0,<4"
 tensorboard = ">=2.20.0,<3"
 wandb = ">=0.30.0,<0.31"
+tqdm = ">=4.70.1,<5"
 
 [activation]
 scripts = ["../../install/setup.sh"]

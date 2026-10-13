@@ -1,6 +1,6 @@
 """Deployment runtime: one robot, real time, no physics.
 
-    rt = Runtime("logs/loco_v7_16k/ckpt_799801344.npz")
+    rt = Runtime("checkpoints/loco_v7_16k/ckpt_799801344.npz")
     rt.reset(gyro, grav, yaw)                         # robot standing still
     every 20 ms (50 Hz), with a fresh IMU reading:
         targets = rt.step(gyro, grav, yaw, cmd, hold)  # (10, 12) joint targets

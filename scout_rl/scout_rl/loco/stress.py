@@ -1,6 +1,6 @@
 """Stress tests: where does the policy (and the bare generator) break?
 
-    python -m scout_rl.loco.stress --ckpt logs/loco_v2/ckpt_N.npz [--groups A1,A4] [--per 8]
+    python -m scout_rl.loco.stress --ckpt checkpoints/loco_v2/ckpt_N.npz [--groups A1,A4] [--per 8]
 
 Groups (each runs in its own subprocess — one env per process fits the
 4 GB GPU; sub-scenarios are slices of one batch with per-env domain

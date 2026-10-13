@@ -5,6 +5,7 @@
 **/models/**
 **/results/**
 **/logs/**
+**/checkpoints/**
 # direnv
 .direnv
 # pixi environments

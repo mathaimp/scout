@@ -1,6 +1,6 @@
 """Watch a Phase-2 policy (or the bare gait generator) in the MuJoCo viewer.
 
-    python -m scout_rl.loco.play --ckpt logs/loco_v2/ckpt_N.npz
+    python -m scout_rl.loco.play --ckpt checkpoints/loco_v2/ckpt_N.npz
     python -m scout_rl.loco.play --open-loop          # generator, zero action
     add --nominal to disable randomization/pushes, --no-pad to ignore gamepads
 

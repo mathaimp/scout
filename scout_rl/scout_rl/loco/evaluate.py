@@ -1,6 +1,6 @@
 """Controller-agnostic evaluation: tracking, falls, heading, smoothness.
 
-    python -m scout_rl.loco.evaluate --ckpt logs/loco_xxx/ckpt_N.npz
+    python -m scout_rl.loco.evaluate --ckpt checkpoints/loco_xxx/ckpt_N.npz
     python -m scout_rl.loco.evaluate --open-loop          # generator alone
 
 All metrics come from the simulated robot (never from the controller),

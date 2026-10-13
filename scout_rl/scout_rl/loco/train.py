@@ -1,9 +1,16 @@
 """PPO for the Phase-2 locomotion env (asymmetric actor-critic + estimator).
 
-    python -m scout_rl.loco.train --logdir logs/loco_v1 [--steps 200000000]
-        [--wandb-mode online|offline|disabled] [--wandb-project scout_rl]
+    python -m scout_rl.loco.train --name loco_v1 [--seed 0] [--steps 200000000]
+        [--wandb-mode online|offline|disabled] [--wandb-project scout_rl] [--force]
 
-Metrics stream live to Weights & Biases (run name = logdir name); the
+The run is <name>_s<seed> (loco_v1_s0; a name already ending in _s<seed> is
+kept). Refuses to start if the run exists (--force to reuse it) or if the
+name ends in a different seed. Folders (relative to scout_rl/):
+    logs/<name>/         config.json, wandb/
+    checkpoints/<name>/  ckpt_<steps>.npz, config.json (a copy, so the
+                         folder is self-describing when copied around)
+
+Metrics stream live to Weights & Biases (run name = <name>); the
 console prints a summary line (with ETA) every log_every iterations, under a
 progress bar when running in a terminal.
 
@@ -15,6 +22,7 @@ The estimator's supervised loss is optimized jointly.
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import asdict, replace
@@ -33,6 +41,7 @@ from scout_rl.loco.config import LocoConfig, PPOConfig
 from scout_rl.loco.env import LocoEnv
 
 LOG_2PI = float(np.log(2.0 * np.pi))
+LOG_ROOT, CKPT_ROOT = "logs", "checkpoints"
 
 
 # metric -> dashboard section ("rew/*" per-term rewards keep their prefix)
@@ -47,15 +56,15 @@ _SECTIONS = {
 class WandbLogger:
     """Streams training metrics to Weights & Biases, live during training."""
 
-    def __init__(self, cfg: LocoConfig, ppo: PPOConfig):
+    def __init__(self, cfg: LocoConfig, ppo: PPOConfig, logdir: str):
         import wandb
 
         self._wandb = wandb
         wandb.init(
             project=ppo.wandb_project,
             entity=ppo.wandb_entity or None,
-            name=os.path.basename(os.path.normpath(ppo.logdir)),
-            dir=ppo.logdir,
+            name=ppo.name,
+            dir=logdir,
             mode=ppo.wandb_mode,
             config={"loco": asdict(cfg), "ppo": asdict(ppo)},
         )
@@ -77,11 +86,13 @@ def log_prob(a, mean, log_std):
 
 
 def train(cfg: LocoConfig, ppo: PPOConfig):
-    os.makedirs(ppo.logdir, exist_ok=True)
-    with open(os.path.join(ppo.logdir, "config.json"), "w") as f:
-        json.dump({"loco": asdict(cfg), "ppo": asdict(ppo)}, f, indent=1, default=str)
+    logdir, ckpt_dir = os.path.join(LOG_ROOT, ppo.name), os.path.join(CKPT_ROOT, ppo.name)
+    for d in (logdir, ckpt_dir):
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "config.json"), "w") as f:
+            json.dump({"loco": asdict(cfg), "ppo": asdict(ppo)}, f, indent=1, default=str)
     tty = sys.stderr.isatty()  # before wandb redirects stderr into a pipe
-    logger = WandbLogger(cfg, ppo)
+    logger = WandbLogger(cfg, ppo, logdir)
 
     n, T = ppo.n_envs, ppo.unroll
     env = LocoEnv(cfg, n)
@@ -234,7 +245,8 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
 
     # ------------------------------------------------------------ loop
     iters = max(ppo.total_steps // (T * n), 1)
-    print(f"logdir {ppo.logdir}: {iters} iterations x {T} steps x {n} envs "
+    print(f"run {ppo.name} (logs {logdir}, checkpoints {ckpt_dir})", flush=True)
+    print(f"{iters} iterations x {T} steps x {n} envs "
           f"(obs {env.obs_size}, critic {env.critic_size}, action {env.action_size})", flush=True)
     print("compiling (a few minutes)...", flush=True)
     t0 = last = time.time()
@@ -267,7 +279,7 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
                            f"{100 * steps / (iters * T * n):5.1f}%  ETA {_hms(eta)}")
                 sys.stdout.flush()  # tqdm.write does not flush (pipes / nohup)
             if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
-                nets.save(os.path.join(ppo.logdir, f"ckpt_{steps}.npz"), params, norm,
+                nets.save(os.path.join(ckpt_dir, f"ckpt_{steps}.npz"), params, norm,
                           {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})
         if bar is not None:
             bar.close()
@@ -286,9 +298,29 @@ def _hms(s):
     return f"{h}h{mnt:02d}m" if h else f"{mnt}m{int(s) % 60:02d}s"
 
 
+def run_name(p, name, seed, force):
+    """<name>_s<seed>; refuses a name for another seed or one already used
+    (two seeds launched into one logdir silently overwrote each other)."""
+    m = re.search(r"_s(\d+)$", name)
+    if m and int(m.group(1)) != seed:
+        p.error(f"--name {name} ends in seed {m.group(1)} but --seed is {seed}")
+    if not m:
+        name = f"{name}_s{seed}"
+    if force:
+        return name
+    dirs = (os.path.join(LOG_ROOT, name), os.path.join(CKPT_ROOT, name))
+    try:
+        if any(os.path.exists(d) for d in dirs):
+            raise FileExistsError
+        os.makedirs(dirs[0])  # claim it now: a second launch seconds later fails here
+    except FileExistsError:
+        p.error(f"run {name} already exists ({' / '.join(dirs)}); pick another --name or pass --force")
+    return name
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--logdir", default="")
+    p.add_argument("--name", default="", help="run name, _s<seed> is appended (default loco_<timestamp>)")
     p.add_argument("--steps", type=int, default=PPOConfig.total_steps)
     p.add_argument("--envs", type=int, default=PPOConfig.n_envs)
     p.add_argument("--seed", type=int, default=0)
@@ -296,9 +328,10 @@ def main():
                    default=PPOConfig.wandb_mode)
     p.add_argument("--wandb-project", default=PPOConfig.wandb_project)
     p.add_argument("--wandb-entity", default=PPOConfig.wandb_entity)
+    p.add_argument("--force", action="store_true", help="reuse an existing run name (overwrites its files)")
     args = p.parse_args()
-    logdir = args.logdir or os.path.join("logs", time.strftime("loco_%Y%m%d_%H%M%S"))
-    ppo = replace(PPOConfig(), logdir=logdir, total_steps=args.steps, n_envs=args.envs,
+    name = run_name(p, args.name or time.strftime("loco_%Y%m%d_%H%M%S"), args.seed, args.force)
+    ppo = replace(PPOConfig(), name=name, total_steps=args.steps, n_envs=args.envs,
                   seed=args.seed, wandb_mode=args.wandb_mode,
                   wandb_project=args.wandb_project, wandb_entity=args.wandb_entity)
     train(LocoConfig(), ppo)

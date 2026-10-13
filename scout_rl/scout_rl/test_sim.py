@@ -289,6 +289,57 @@ def check_domain_sampling():
 
 
 # ---------------------------------------------------------------- mjx
+def check_terrain():
+    # terrain generator: the ground lookup is MuJoCo's own heightfield surface,
+    # the floor keeps the plane's contact settings, the border is flat, and
+    # roughness / undulation grow with the level as configured
+    import jax.numpy as jnp
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    from scout_rl.sim.config import TerrainConfig
+    from scout_rl.sim.terrain import Terrain
+
+    cfg = TerrainConfig(levels=4, copies=3, tile=3.0, border=1.0, seed=3)
+    T = Terrain(cfg)
+    m = T.build_model()
+    d = mujoco.MjData(m)
+    d.qpos[:3] = [0.0, 0.0, 50.0]  # robot out of the way of the rays
+    mujoco.mj_forward(m, d)
+    rng = np.random.default_rng(0)
+    px = np.concatenate([rng.uniform(T.x[0] + 0.01, T.x[-1] - 0.01, 600), T.tiles["centre"][:, 0]])
+    py = np.concatenate([rng.uniform(T.y[0] + 0.01, T.y[-1] - 0.01, 600), T.tiles["centre"][:, 1]])
+    ray = np.empty_like(px)
+    for i in range(len(px)):
+        gid = np.array([-1], np.int32)
+        ray[i] = 10.0 - mujoco.mj_ray(m, d, np.array([px[i], py[i], 10.0]), np.array([0.0, 0.0, -1.0]),
+                                      None, 1, -1, gid)
+    err = np.abs(ray - T.ground(px, py)).max()
+    assert err < 1e-5, err
+    assert np.abs(np.asarray(T.ground(jnp.asarray(px), jnp.asarray(py), xp=jnp)) - T.ground(px, py)).max() < 1e-5
+    # contact settings copied from the plane; flat border
+    plane = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    fp, ft = plane.geom("floor").id, m.geom("floor").id
+    for attr in ("geom_friction", "geom_priority", "geom_contype", "geom_conaffinity", "geom_solref", "geom_solimp"):
+        assert np.allclose(getattr(plane, attr)[fp], getattr(m, attr)[ft]), attr
+    edge = int(round((cfg.border - cfg.blend) / cfg.res))
+    assert max(np.abs(T.H[:edge]).max(), np.abs(T.H[-edge:]).max(),
+               np.abs(T.H[:, :edge]).max(), np.abs(T.H[:, -edge:]).max()) == 0.0
+    # per row: roughness (deviation from a 25 cm average) and undulation slope
+    rough, slope = [], []
+    for r in range(cfg.levels):
+        rows = np.abs(T.y - r * cfg.tile) < cfg.tile / 2 - 0.5
+        cols = (T.x > -cfg.tile / 2 + 0.5) & (T.x < (cfg.copies - 0.5) * cfg.tile - 0.5)
+        h = T.H[np.ix_(rows, cols)]
+        hs = sliding_window_view(h, (5, 5)).mean((-1, -2))
+        rough.append((h[2:-2, 2:-2] - hs).std())
+        gy, gx = np.gradient(hs, cfg.res)
+        slope.append(np.degrees(np.arctan(np.percentile(np.hypot(gx, gy), 95))))
+    assert np.all(np.diff(rough) > 0) and np.all(np.diff(slope) > 0), (rough, slope)
+    assert abs(slope[-1] - cfg.slope_deg[1]) < 2.0, slope
+    print(f"terrain check ok: lookup = ray to {err * 1000:.4f} mm, plane contact settings, flat border, "
+          f"roughness / slope grow with the level (top: undulation p95 {slope[-1]:.1f}°)")
+
+
 def gpu_available() -> bool:
     try:
         return len(jax.devices("gpu")) > 0
@@ -558,6 +609,7 @@ def main():
     check_imu_model()
     check_compass_model()
     check_domain_sampling()
+    check_terrain()
 
     if not gpu_available():
         print("\nno GPU visible to JAX — skipping MJX checks")

@@ -157,6 +157,26 @@ class DomainConfig:
 
 
 @dataclass(frozen=True)
+class TerrainConfig:
+    """Rough training terrain (sim/terrain.py): one heightfield of multi-scale
+    noise, harder row by row (curriculum levels); the tiles in a row are just
+    spawn areas. Small, blind robot -> roughness + gentle slopes only, like
+    MuJoCo Playground's Go1 rough terrain and upstream's random field (the
+    tile-type generator with pyramids / box steps is in docs/archive/)."""
+
+    tile: float = 4.0  # m, square spawn tiles (rows = levels, columns = copies)
+    levels: int = 10  # rows: 0 = almost flat, levels - 1 = the targets
+    copies: int = 10  # tiles per row
+    border: float = 2.0  # m of flat ground around the grid
+    res: float = 0.05  # m, heightfield spacing (2 cm made MJX drop contacts)
+    rough_amp: tuple = (0.005, 0.04)  # m, uniform 0..amp per vertex, level 0 -> top
+    slope_deg: tuple = (0.0, 10.0)  # undulation steepness (95th percentile), level 0 -> top
+    wavelength: tuple = (1.0, 3.0)  # m, undulation band
+    blend: float = 0.5  # m, amplitudes ramp between neighbouring rows over this
+    seed: int = 0
+
+
+@dataclass(frozen=True)
 class SimConfig:
     physics_dt: float = 0.002  # 500 Hz
     control_dt: float = 0.02  # 50 Hz policy / target update

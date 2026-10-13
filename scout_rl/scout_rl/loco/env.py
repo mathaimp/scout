@@ -19,14 +19,41 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jp
+import mujoco
+import numpy as np
 
+from scout_rl import constants as C
 from scout_rl.loco import heading as heading_fn
 from scout_rl.loco.config import LocoConfig
 from scout_rl.loco.controller import ACTION_SIZE, OBS_SIZE, Controller
 from scout_rl.sim.core import Sim, SimState
 
 EST_SIZE = 8
-FOOT_RADIUS = 0.019
+FOOT_GEOMS = ("fl_foot", "fr_foot", "bl_foot", "br_foot")
+
+
+def sole_depths(m: mujoco.MjModel) -> np.ndarray:
+    """(4,) height of each foot site above that foot's lowest collision
+    point at the stand pose (m) — the foot's "radius" for any shape.
+
+    The feet are the TPU caps' convex hulls (left/right STLs differ by
+    ~1 mm), so this replaces the old single 19 mm sphere radius.
+    """
+    d = mujoco.MjData(m)
+    d.qpos[:] = m.key_qpos[0]
+    d.qpos[:3], d.qpos[3:7] = 0.0, [1.0, 0.0, 0.0, 0.0]
+    mujoco.mj_kinematics(m, d)
+    out = []
+    for geom, site in zip(FOOT_GEOMS, C.FOOT_SITES):
+        g = m.geom(geom).id
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE:
+            low = d.geom_xpos[g][2] - m.geom_size[g][0]
+        else:
+            mid = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+            low = (v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].min()
+        out.append(d.site(site).xpos[2] - low)
+    return np.array(out)
 
 
 class LocoState(NamedTuple):
@@ -47,7 +74,8 @@ class LocoEnv:
         self.ctrl = Controller(cfg, self.sim.mj_model)
         self.q_stand = self.ctrl.q_stand
         self.feet0 = self.ctrl.feet0
-        self.h_nom = float(-self.feet0[:, 2].mean() + FOOT_RADIUS)
+        self.sole = jp.array(sole_depths(self.sim.mj_model))  # (4,) site -> sole
+        self.h_nom = float(-self.feet0[:, 2].mean() + self.sole.mean())
         self.dt = self.ctrl.dt
 
         lo, hi = self.sim.joint_lower, self.sim.joint_upper
@@ -103,7 +131,7 @@ class LocoEnv:
             jp.array([priv["base_height"] - self.h_nom]) * 10.0,  # 1
             priv["joint_pos"] - self.q_stand, priv["joint_vel"] * 0.1,  # 24
             priv["torque"] / 3.0, priv["foot_contact"],  # 16
-            (priv["foot_height"] - FOOT_RADIUS) * 10.0,  # 4
+            (priv["foot_height"] - self.sole) * 10.0,  # 4
             info["act_filt"], jp.array([info["act_level"]]), info["cmd"],  # 18
             domain,  # 30
         ])  # 38 + 102
@@ -168,7 +196,7 @@ class LocoEnv:
         step = info["step"] + 1
         trunc = (step >= cfg.episode_steps) & ~done
 
-        rewards = self._rewards(priv, sim_state, ctl["cmd_s"], ctl["last_action"], info, done)
+        rewards = self._rewards(priv, sim_state, ctl["cmd_s"], ctl["last_action"], action, info, done)
         w = cfg.rewards
         pos = sum(w[k_] * v for k_, v in rewards.items() if k_ != "termination") * self.dt
         reward = jp.maximum(pos, 0.0) + w["termination"] * rewards["termination"]
@@ -208,7 +236,8 @@ class LocoEnv:
         return LocoState(sim_out, obs_out, reward, done, trunc, info_out)
 
     # -------------------------------------------------------------- rewards
-    def _rewards(self, priv, sim_state, cmd_s, a, info, done):
+    def _rewards(self, priv, sim_state, cmd_s, a, raw, info, done):
+        """a: the clipped action the robot executed; raw: the policy output."""
         cfg = self.cfg
         v, w = priv["base_linvel"], priv["base_angvel"]
         moving = (jp.linalg.norm(cmd_s[:2]) + 0.15 * jp.abs(cmd_s[2])) > 0.02
@@ -225,9 +254,17 @@ class LocoEnv:
             "joint_acc": jp.sum(sim_state.qacc_sq),
             "action_rate": jp.sum(jp.square(a - info["last_action"])),
             "action_acc": jp.sum(jp.square(a - 2 * info["last_action"] + info["prev_action"])),
-            "residual": jp.sum(jp.square(a[2:])),
+            # on the raw output: beyond the +-1 clip the robot no longer changes,
+            # so a clipped penalty went flat there too (v10 parked its standing
+            # residuals past the clip)
+            "residual": jp.sum(jp.square(raw[2:])),
             "feet_slip": jp.sum(contact * jp.linalg.norm(priv["foot_vel"][:, :2], axis=-1)),
             "joint_limits": jp.sum(jp.clip(self.soft_lo - q, 0.0) + jp.clip(q - self.soft_hi, 0.0)),
             "stand_still": jp.sum(jp.abs(priv["joint_vel"])) * ~moving,
+            # standing: all four feet down, at the nominal height (mesh-foot runs
+            # v8/v9 learned a still three-legged stance 10-13 mm too tall —
+            # neither was penalised; it rocks with calibration offsets)
+            "stand_contact": jp.sum(1.0 - contact) * ~moving,
+            "stand_height": jp.abs(priv["base_height"] - self.h_nom) * ~moving,
             "termination": done.astype(jp.float32),
         }

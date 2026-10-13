@@ -65,7 +65,7 @@ class CommandConfig:
 DEFAULT_REWARDS = {
     "track_lin": 1.5,
     "track_ang": 0.8,
-    "lin_vel_z": -2.0,
+    "lin_vel_z": -20.0,  # was -2: worth ~0.002/s at the 0.03 m/s trot dip, so bounce varied 0.029-0.036 by run
     "ang_vel_xy": -0.05,
     "orientation": -5.0,
     "base_height": -50.0,
@@ -77,6 +77,8 @@ DEFAULT_REWARDS = {
     "feet_slip": -0.1,
     "joint_limits": -2.0,
     "stand_still": -0.5,
+    "stand_contact": -0.5,  # per foot out of contact, zero command (~20% of the standing reward)
+    "stand_height": -20.0,  # per metre of height error, zero command (12 mm -> 0.24/s)
     "termination": -2.0,
 }
 
@@ -116,6 +118,11 @@ class PPOConfig:
     clip: float = 0.2
     value_coef: float = 1.0
     entropy_coef: float = 0.002  # 0.005 let std drift up after the v1 plateau
+    # pulls action means back inside +-bound_soft: past the env's +-1 clip the
+    # return no longer depends on the action, so nothing else does (rl_games'
+    # bounds loss; v10 held its standing residuals at ~1.2-1.3)
+    bound_coef: float = 0.01
+    bound_soft: float = 1.1
     est_coef: float = 1.0  # estimator supervised loss weight
     lr: float = 1e-3
     desired_kl: float = 0.01  # adaptive lr (rsl_rl schedule)

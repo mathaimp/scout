@@ -2,7 +2,7 @@ from ament_index_python.packages import get_package_share_path
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -122,8 +122,17 @@ def generate_launch_description():
         output="screen",
     )
 
+    # the server resolves model://scout_description/... (the URDF's
+    # package:// meshes) through GZ_SIM_RESOURCE_PATH; without it the foot
+    # collision meshes fail to load and the robot stands on its shin boxes
+    # (the GUI sets its own path via gz_sim.launch.py, so visuals looked fine)
+    resource_path = AppendEnvironmentVariable(
+        "GZ_SIM_RESOURCE_PATH", str(package_path.parent)
+    )
+
     return LaunchDescription(
         [
+            resource_path,
             gui_arg,
             model_arg,
             world_arg,

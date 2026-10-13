@@ -264,6 +264,30 @@ def check_env():
           f"zero command holds the stand pose (max dq {dq:.1e})")
 
 
+def check_stand_rewards():
+    # standing terms: zero on four feet at the nominal height; one lifted foot
+    # or a 12 mm too-tall stance is penalised — only at zero command
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.env import LocoEnv
+
+    env = LocoEnv(LocoConfig(), 1)
+    st = jax.jit(env.reset)(jax.random.PRNGKey(0))
+    priv = dict(env.sim.privileged(st.sim))
+    zero_a = jp.zeros(env.action_size)
+    def terms(contact, height, cmd):
+        p = dict(priv, foot_contact=jp.asarray(contact, jp.float32), base_height=jp.asarray(height))
+        r = env._rewards(p, st.sim, jp.asarray(cmd, jp.float32), zero_a, zero_a, st.info, jp.zeros((), bool))
+        return float(r["stand_contact"]), float(r["stand_height"])
+    stand, walk = [0.0, 0.0, 0.0], [0.3, 0.0, 0.0]
+    assert terms([1, 1, 1, 1], env.h_nom, stand) == (0.0, 0.0)
+    c, h = terms([1, 1, 1, 0], env.h_nom + 0.012, stand)
+    assert c == 1.0 and abs(h - 0.012) < 1e-6, (c, h)
+    assert terms([1, 1, 1, 0], env.h_nom + 0.012, walk) == (0.0, 0.0)  # walking: off
+    w = env.cfg.rewards
+    print(f"stand reward check ok: one foot up {w['stand_contact']:+.2f}/s, 12 mm too tall {w['stand_height'] * 0.012:+.2f}/s, "
+          f"off while walking")
+
+
 def check_runtime_parity():
     # the deployment runtime, fed only what the robot has (IMU gyro/gravity,
     # compass yaw, stick command), must reproduce the training env's policy
@@ -327,6 +351,7 @@ def main():
         print("\nno GPU visible to JAX — skipping env check")
         return
     check_env()
+    check_stand_rewards()
     check_runtime_parity()
     print("\nall loco checks passed")
 

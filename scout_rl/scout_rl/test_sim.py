@@ -53,8 +53,10 @@ def check_hip_com():
 
 
 def check_foot_symmetry():
-    # the real robot's feet are mirror-symmetric (measured); the sim must
-    # match — asymmetric feet excite yaw hunting every stride
+    # the foot SITES (gait/IK reference points) are mirror-symmetric. The
+    # collision caps are the exported LEFT/RIGHT_FOOT.stl (the right one sits
+    # 1.6 mm further forward along the shin, like the right shin mesh) — see
+    # check_foot_geoms
     m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
     d = mujoco.MjData(m)
     mujoco.mj_resetDataKeyframe(m, d, 0)
@@ -65,6 +67,23 @@ def check_foot_symmetry():
         assert np.allclose(feet[left, 2], feet[right, 2], atol=1e-6), "z asymmetry"
         assert np.allclose(feet[left, 1], -feet[right, 1], atol=1e-6), "y asymmetry"
     print("foot symmetry check ok")
+
+
+def check_foot_geoms():
+    # feet collide as the TPU caps' convex hulls (<= 32 vertices), with
+    # their soles 15-18 mm below the foot sites; the sole depths replace
+    # the old 19 mm sphere radius in the env (nominal height, clearance obs)
+    from scout_rl.loco.env import FOOT_GEOMS, sole_depths
+
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    for g in FOOT_GEOMS:
+        gid = m.geom(g).id
+        assert m.geom_type[gid] == mujoco.mjtGeom.mjGEOM_MESH, g
+        mid = m.geom_dataid[gid]
+        assert 0 < m.mesh_graph[m.mesh_graphadr[mid]] <= 32, (g, "hull vertices")
+    sole = sole_depths(m)
+    assert np.all((sole > 0.015) & (sole < 0.018)), sole
+    print(f"foot geom check ok: convex hulls, sole depth below site {np.round(sole * 1000, 1)} mm (FL FR BL BR)")
 
 
 # ---------------------------------------------------------------- servo
@@ -475,8 +494,13 @@ def check_mjx_foot_contact():
     st = st._replace(domain=dom)
     for i in range(150):
         st = step(st, jp.broadcast_to(sim.stand_pose, (3, 12)), jax.random.split(jax.random.PRNGKey(i), 3))
-    pen = 1000 * (0.019 - np.asarray(jax.vmap(sim.privileged)(st)["foot_height"]).mean(1))
-    assert pen[0] > 2 * pen[1] > 0 and pen[2] < pen[1], pen
+    from scout_rl.loco.env import sole_depths
+
+    sole = sole_depths(sim.mj_model)
+    pen = 1000 * (sole - np.asarray(jax.vmap(sim.privileged)(st)["foot_height"])).mean(1)
+    # x0.25 sinks ~1.9x deeper than nominal on the cap hulls (spheres: ~4x —
+    # a hull shares the load over several contact points)
+    assert pen[0] > 1.5 * pen[1] > 0 and pen[2] < pen[1], pen
     print(f"MJX foot-contact check ok: stand penetration soft x0.25 {pen[0]:.2f} mm, "
           f"nominal {pen[1]:.2f} mm, hard x4 {pen[2]:.2f} mm")
 
@@ -525,6 +549,7 @@ def main():
     check_floor_friction_priority()
     check_hip_com()
     check_foot_symmetry()
+    check_foot_geoms()
     check_delay_buffer()
     check_servo_law()
     check_servo_speed_cpu()

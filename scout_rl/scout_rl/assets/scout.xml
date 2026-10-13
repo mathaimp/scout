@@ -23,12 +23,19 @@
     <mesh name="LEFT_HIP"            file="OpenQuadruped/LEFT_HIP.stl"/>
     <mesh name="LEFT_UPPER_LEG"      file="OpenQuadruped/LEFT_UPPER_LEG.stl"/>
     <mesh name="LEFT_LOWER_LEG"      file="OpenQuadruped/LEFT_LOWER_LEG.stl"/>
-    <mesh name="LEFT_FOOT"           file="OpenQuadruped/LEFT_FOOT.stl"/>
+    <!-- foot collision = convex hull of the printed TPU cap: LEFT_FOOT.stl /
+         RIGHT_FOOT.stl as exported, at the same poses as the visuals and the
+         URDF (the right cap sits 1.6 mm further forward along the shin than a
+         mirrored left one, like the right shin mesh; checked visually against
+         the shin, 2026-10-12, and kept). maxhullvert 32: within 0.3 mm of the
+         full hull at stand, ~9% slower MJX steps than the old 19 mm spheres.
+         *_foot_site points are unchanged. -->
+    <mesh name="LEFT_FOOT"           file="OpenQuadruped/LEFT_FOOT.stl" maxhullvert="32"/>
 
     <mesh name="RIGHT_HIP"           file="OpenQuadruped/RIGHT_HIP.stl"/>
     <mesh name="RIGHT_UPPER_LEG"     file="OpenQuadruped/RIGHT_UPPER_LEG.stl"/>
     <mesh name="RIGHT_LOWER_LEG"     file="OpenQuadruped/RIGHT_LOWER_LEG.stl"/>
-    <mesh name="RIGHT_FOOT"          file="OpenQuadruped/RIGHT_FOOT.stl"/>
+    <mesh name="RIGHT_FOOT"          file="OpenQuadruped/RIGHT_FOOT.stl" maxhullvert="32"/>
   </asset>
 
   <worldbody>
@@ -76,7 +83,7 @@
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0"  mesh="LEFT_FOOT"/>
-          <geom name="fl_foot" type="sphere" size="0.019" pos="-0.007 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
+          <geom name="fl_foot" type="mesh" mesh="LEFT_FOOT" pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
           <site name="fl_foot_site" pos="-0.007 0.0 -0.13" size="0.01"/>
         </body>
       </body>
@@ -97,7 +104,7 @@
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="RIGHT_FOOT"/>
-          <geom name="fr_foot" type="sphere" size="0.019" pos="-0.007 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
+          <geom name="fr_foot" type="mesh" mesh="RIGHT_FOOT" pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
           <site name="fr_foot_site" pos="-0.007 0.0 -0.13" size="0.01"/>
         </body>
       </body>
@@ -118,7 +125,7 @@
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="LEFT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="LEFT_FOOT"/>
-          <geom name="bl_foot" type="sphere" size="0.019" pos="-0.007 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
+          <geom name="bl_foot" type="mesh" mesh="LEFT_FOOT" pos="-0.247 -0.068 0.0535" quat="0.707107 0 0 0.707107" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
           <site name="bl_foot_site" pos="-0.007 0.0 -0.13" size="0.01"/>
         </body>
       </body>
@@ -139,7 +146,7 @@
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.1 0.1 0.1 1" mesh="RIGHT_LOWER_LEG"/>
           <geom size="0.0175 0.0175 0.06" pos="0 0 -0.06" quat="0.707107 0 0 0.707107" type="box" group="3" rgba="0.1 0.1 0.1 1"/>
           <geom pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" type="mesh" rgba="0.6 0.6 0.6 1" density="0" contype="0" conaffinity="0" mesh="RIGHT_FOOT"/>
-          <geom name="br_foot" type="sphere" size="0.019" pos="-0.007 0.0 -0.13" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
+          <geom name="br_foot" type="mesh" mesh="RIGHT_FOOT" pos="-0.247 0.138 0.0535" quat="0.707107 0 0 0.707107" group="4" solref="-800 -100" solimp="0.7 0.99 0.004" rgba="0 0 1 0.3"/>
           <site name="br_foot_site" pos="-0.007 0.0 -0.13" size="0.01"/>
         </body>
       </body>

@@ -36,7 +36,7 @@ LOG_2PI = float(np.log(2.0 * np.pi))
 _SECTIONS = {
     "reward": "env", "done_rate": "env", "trunc_rate": "env", "ends": "env",
     "track_lin": "env", "value": "ppo", "std": "ppo", "pg": "ppo", "v_loss": "ppo",
-    "entropy": "ppo", "est_loss": "ppo", "kl": "ppo", "clip_frac": "ppo",
+    "entropy": "ppo", "est_loss": "ppo", "bound": "ppo", "kl": "ppo", "clip_frac": "ppo",
     "loss": "ppo", "grad_norm": "ppo", "lr": "ppo", "sps": "perf",
 }
 
@@ -159,7 +159,10 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
         v_loss = jp.mean(jp.maximum(jp.square(value - mb["ret"]), jp.square(v_clip - mb["ret"])))
         entropy = jp.sum(log_std + 0.5 * (LOG_2PI + 1.0))
         est_loss = jp.mean(jp.square(est - mb["est"]))
-        loss = pg + ppo.value_coef * v_loss - ppo.entropy_coef * entropy + ppo.est_coef * est_loss
+        over = jp.maximum(jp.abs(mean) - ppo.bound_soft, 0.0)
+        bound = jp.mean(jp.sum(jp.square(over), -1))
+        loss = (pg + ppo.value_coef * v_loss - ppo.entropy_coef * entropy + ppo.est_coef * est_loss
+                + ppo.bound_coef * bound)
         # exact KL(old || new) for diagonal Gaussians (drives the lr schedule)
         old_ls = mb["log_std"]
         kl = jp.mean(jp.sum(
@@ -167,7 +170,7 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             + (jp.exp(2 * old_ls) + jp.square(mb["mean"] - mean)) / (2 * jp.exp(2 * log_std))
             - 0.5, axis=-1))
         return loss, {"pg": pg, "v_loss": v_loss, "entropy": entropy, "est_loss": est_loss,
-                      "kl": kl, "clip_frac": jp.mean(jp.abs(ratio - 1) > ppo.clip)}
+                      "bound": bound, "kl": kl, "clip_frac": jp.mean(jp.abs(ratio - 1) > ppo.clip)}
 
     def update(params, opt_state, norm, batch, adv, ret, rng):
         flat = {k: batch[k].reshape(T * n, *batch[k].shape[2:])
@@ -246,7 +249,7 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
                 print(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {m['sps']:7.0f}  rew {m['reward']:.4f}  "
                       f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
                       f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
-                      f"est {m['est_loss']:.4f}", flush=True)
+                      f"est {m['est_loss']:.4f}  bound {m['bound']:.3f}", flush=True)
             if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
                 nets.save(os.path.join(ppo.logdir, f"ckpt_{steps}.npz"), params, norm,
                           {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})

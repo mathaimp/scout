@@ -125,6 +125,9 @@ class PPOConfig:
     bound_soft: float = 1.1
     est_coef: float = 1.0  # estimator supervised loss weight
     lr: float = 1e-3
+    # starting lr with --init: a trained policy's std is small (v7: 0.13), so 1e-3
+    # moved it several std in one update (KL 45 in the first iteration from v7)
+    init_lr: float = 1e-4
     desired_kl: float = 0.01  # adaptive lr (rsl_rl schedule)
     lr_min: float = 1e-5
     lr_max: float = 1e-2
@@ -142,6 +145,7 @@ class PPOConfig:
     wandb_mode: str = "online"
     ckpt_every: int = 200
     name: str = ""  # run: logs/<name>/ and checkpoints/<name>/ (loco/train.py)
+    init: str = ""  # checkpoint to start from (--init), recorded in config.json
 
 
 def v2_conditions(cfg: LocoConfig) -> LocoConfig:

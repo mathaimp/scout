@@ -2,6 +2,11 @@
 
     python -m scout_rl.loco.train --name loco_v1 [--seed 0] [--steps 200000000]
         [--wandb-mode online|offline|disabled] [--wandb-project scout_rl] [--force]
+        [--init checkpoints/<run>/ckpt_N.npz]
+
+--init starts from a checkpoint's networks (actor, critic, estimator,
+action noise) and observation normalizer, as a new run: fresh optimizer,
+step count from 0 (fine-tuning, or restarting a crashed run).
 
 The run is <name>_s<seed> (loco_v1_s0; a name already ending in _s<seed> is
 kept). Refuses to start if the run exists (--force to reuse it) or if the
@@ -99,8 +104,45 @@ def log_prob(a, mean, log_std):
     return jp.sum(-0.5 * z**2 - log_std - 0.5 * LOG_2PI, axis=-1)
 
 
+def load_init(path, params, norm):
+    """Networks + normalizer from a checkpoint; every array must match the
+    shape of the freshly built ones (else the obs / network layout changed)."""
+    if not os.path.isfile(path):
+        raise SystemExit(f"--init {path}: no such checkpoint")
+    p_init, n_init, meta = nets.load(path)
+    for what, new, old in (("params", params, p_init), ("norm", norm, n_init)):
+        a, b = jax.tree_util.tree_flatten_with_path(new)[0], jax.tree_util.tree_flatten_with_path(old)[0]
+        shapes_new = {jax.tree_util.keystr(k): np.shape(v) for k, v in a}
+        shapes_old = {jax.tree_util.keystr(k): np.shape(v) for k, v in b}
+        if shapes_new != shapes_old:
+            diff = sorted(k for k in shapes_new.keys() | shapes_old.keys() if shapes_new.get(k) != shapes_old.get(k))
+            raise SystemExit(f"--init {path}: {what} do not match this code's networks, e.g. "
+                             + ", ".join(f"{k} {shapes_old.get(k)} vs {shapes_new.get(k)}" for k in diff[:3]))
+    cast = lambda new, old: jax.tree_util.tree_map(lambda x, y: jp.asarray(y, x.dtype), new, old)
+    return cast(params, p_init), cast(norm, n_init), meta
+
+
 def train(cfg: LocoConfig, ppo: PPOConfig):
+    n, T = ppo.n_envs, ppo.unroll
+    env = LocoEnv(cfg, n)
+    env_reset = jax.vmap(env.reset)
+    env_step = jax.vmap(env.step)
+
+    rng = jax.random.PRNGKey(ppo.seed)
+    rng, k_p, k_e = jax.random.split(rng, 3)
+    params = nets.init_params(k_p, env.obs_size, env.critic_size, env.action_size, env.est_size, ppo)
+    norm = {"actor": nets.norm_init(env.obs_size), "critic": nets.norm_init(env.critic_size)}
+
     logdir, ckpt_dir = os.path.join(LOG_ROOT, ppo.name), os.path.join(CKPT_ROOT, ppo.name)
+    if ppo.init:  # before anything is written: a bad --init leaves no run behind
+        try:
+            params, norm, meta = load_init(ppo.init, params, norm)
+        except SystemExit:
+            if os.path.isdir(logdir) and not os.listdir(logdir):
+                os.rmdir(logdir)  # the empty folder run_name() claimed
+            raise
+        print(f"init from {ppo.init} ({meta.get('steps', 0) / 1e6:.0f}M steps)", flush=True)
+
     git = git_info()
     for d in (logdir, ckpt_dir):
         os.makedirs(d, exist_ok=True)
@@ -112,19 +154,9 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             print(f"WARNING: {git['dirty']} uncommitted change(s): config.json records the commit only", flush=True)
     tty = sys.stderr.isatty()  # before wandb redirects stderr into a pipe
     logger = WandbLogger(cfg, ppo, logdir, git)
-
-    n, T = ppo.n_envs, ppo.unroll
-    env = LocoEnv(cfg, n)
-    env_reset = jax.vmap(env.reset)
-    env_step = jax.vmap(env.step)
-
-    rng = jax.random.PRNGKey(ppo.seed)
-    rng, k_p, k_e = jax.random.split(rng, 3)
-    params = nets.init_params(k_p, env.obs_size, env.critic_size, env.action_size, env.est_size, ppo)
-    norm = {"actor": nets.norm_init(env.obs_size), "critic": nets.norm_init(env.critic_size)}
     opt = optax.chain(
         optax.clip_by_global_norm(ppo.max_grad_norm),
-        optax.inject_hyperparams(optax.adam)(learning_rate=ppo.lr),
+        optax.inject_hyperparams(optax.adam)(learning_rate=ppo.init_lr if ppo.init else ppo.lr),
     )
     opt_state = opt.init(params)
     state = jax.jit(env_reset)(jax.random.split(k_e, n))
@@ -348,10 +380,13 @@ def main():
     p.add_argument("--wandb-project", default=PPOConfig.wandb_project)
     p.add_argument("--wandb-entity", default=PPOConfig.wandb_entity)
     p.add_argument("--force", action="store_true", help="reuse an existing run name (overwrites its files)")
+    p.add_argument("--init", default="", help="start from this checkpoint's networks + normalizer")
     args = p.parse_args()
+    if args.init and not os.path.isfile(args.init):
+        p.error(f"--init {args.init}: no such checkpoint")
     name = run_name(p, args.name or time.strftime("loco_%Y%m%d_%H%M%S"), args.seed, args.force)
     ppo = replace(PPOConfig(), name=name, total_steps=args.steps, n_envs=args.envs,
-                  seed=args.seed, wandb_mode=args.wandb_mode,
+                  seed=args.seed, init=args.init, wandb_mode=args.wandb_mode,
                   wandb_project=args.wandb_project, wandb_entity=args.wandb_entity)
     train(LocoConfig(), ppo)
 

@@ -1,6 +1,6 @@
 """Controller-agnostic evaluation: tracking, falls, heading, smoothness.
 
-    python -m scout_rl.loco.evaluate --ckpt checkpoints/loco_xxx/ckpt_N.npz [--out FILE]
+    python -m scout_rl.loco.evaluate --ckpt checkpoints/<run>/ckpt_<steps>.npz [--out FILE]
     python -m scout_rl.loco.evaluate --open-loop          # generator alone
     python -m scout_rl.loco.evaluate --ckpt ... --terrain # per level, held-out rough map
 

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Locomotion node: the v7 policy pipeline (scout_rl Runtime) on ROS.
+"""Locomotion node: the scout_rl locomotion policy (Runtime) on ROS.
 
-    ros2 run scout_control loco_node --ros-args -p ckpt:=/path/ckpt.npz
+    ros2 run scout_control loco_node [--ros-args -p ckpt:=checkpoints/<run>/ckpt_<steps>.npz]
+
+ckpt: absolute, or relative to scout_rl/ (or the current directory); unset
+= scout_rl's default policy (constants.DEFAULT_POLICY).
 
 Subscribes  /cmd_vel (geometry_msgs/Twist: linear.x, linear.y, angular.z)
             /imu (sensor_msgs/Imu: orientation + angular_velocity)
@@ -35,9 +38,10 @@ class LocoNode(Node):
         self.declare_parameter("cmd_timeout", 0.5)  # s without /cmd_vel -> zero command
         self.declare_parameter("imu_timeout", 0.1)  # s without /imu while walking -> ESTOP
         self.declare_parameter("fall_tilt_deg", 45.0)
-        ckpt = self.get_parameter("ckpt").value
-        if not ckpt:
-            raise SystemExit("loco_node: set the policy checkpoint, e.g. -p ckpt:=.../ckpt_799801344.npz")
+        try:
+            ckpt = C.resolve_ckpt(self.get_parameter("ckpt").value)
+        except FileNotFoundError as e:
+            raise SystemExit(f"loco_node: {e}")
         self.heading_hold = bool(self.get_parameter("heading_hold").value)
         self.cmd_timeout = float(self.get_parameter("cmd_timeout").value)
         self.imu_timeout = float(self.get_parameter("imu_timeout").value)

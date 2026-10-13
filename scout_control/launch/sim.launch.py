@@ -1,6 +1,9 @@
-"""Gazebo + the v7 locomotion stack, driven by a gamepad.
+"""Gazebo + the scout_rl locomotion stack, driven by a gamepad.
 
-    ros2 launch scout_control sim.launch.py ckpt:=/abs/path/ckpt_799801344.npz [gui:=false] [joy:=false]
+    ros2 launch scout_control sim.launch.py [ckpt:=checkpoints/<run>/ckpt_<steps>.npz] [gui:=false] [joy:=false]
+
+ckpt: absolute, or relative to scout_rl/; unset = scout_rl's default policy
+(constants.DEFAULT_POLICY).
 
 Gamepad: A walk, B (hold) stand still, X e-stop, Start back to STANDBY
 (also re-arms after an e-stop), Y heading hold on/off, LB/RB speed scale,
@@ -23,7 +26,9 @@ def generate_launch_description():
     sim = {"use_sim_time": True}
     cpu_jax = {"JAX_PLATFORMS": "cpu"}
     return LaunchDescription([
-        DeclareLaunchArgument("ckpt", description="policy checkpoint (.npz), absolute path"),
+        DeclareLaunchArgument("ckpt", default_value="",
+                              description="policy checkpoint (.npz): absolute or relative to scout_rl/; "
+                                          "empty = scout_rl's default policy"),
         DeclareLaunchArgument("gui", default_value="true"),
         DeclareLaunchArgument("joy", default_value="true", description="start joy + teleop"),
         IncludeLaunchDescription(

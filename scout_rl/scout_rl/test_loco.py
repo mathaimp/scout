@@ -450,6 +450,32 @@ def check_step_height():
           + " cm at action -1 / 0 / +1 (legacy gait: up to " + f"{out[('legacy', 1.0)] * 100:.2f} cm)")
 
 
+def check_resolve_ckpt():
+    # checkpoint paths: default policy, relative to scout_rl/ from any working
+    # directory, absolute as given, a clear error when missing
+    import tempfile
+    from pathlib import Path
+
+    default = C.resolve_ckpt()
+    assert default == str((C.PKG_ROOT / C.DEFAULT_POLICY).resolve()) and C.resolve_ckpt("") == default
+    cwd = os.getcwd()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            assert C.resolve_ckpt(C.DEFAULT_POLICY) == default
+            assert C.resolve_ckpt(default) == default
+            Path("mine.npz").touch()
+            assert C.resolve_ckpt("mine.npz") == str(Path(d, "mine.npz").resolve())  # the current directory first
+            try:
+                C.resolve_ckpt("checkpoints/nope/ckpt_1.npz")
+                raise AssertionError("missing checkpoint accepted")
+            except FileNotFoundError as e:
+                assert "nope" in str(e)
+    finally:
+        os.chdir(cwd)
+    print(f"checkpoint path check ok: default {C.DEFAULT_POLICY}, relative to scout_rl/ from anywhere")
+
+
 def check_gait_from_ckpt():
     # a policy runs on the gait it was trained with: config.json next to the
     # checkpoint; keys older runs lack fall back to their legacy values
@@ -535,6 +561,7 @@ def main():
     check_joystick()
     check_stress_scenarios()
     check_stand_residuals()
+    check_resolve_ckpt()
     check_step_height()
     check_gait_from_ckpt()
     if not gpu_available():

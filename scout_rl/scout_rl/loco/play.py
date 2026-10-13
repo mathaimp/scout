@@ -1,7 +1,8 @@
 """Watch a Phase-2 policy (or the bare gait generator) in the MuJoCo viewer.
 
-    python -m scout_rl.loco.play --ckpt checkpoints/loco_v2/ckpt_N.npz
+    python -m scout_rl.loco.play --ckpt checkpoints/<run>/ckpt_<steps>.npz
     python -m scout_rl.loco.play --open-loop          # generator, zero action
+    python -m scout_rl.loco.play                      # the default policy (constants.DEFAULT_POLICY)
     add --nominal to disable randomization/pushes, --no-pad to ignore gamepads
 
 Physics runs on the GPU env (servo delay, DR, IMU model); the CPU model
@@ -75,7 +76,7 @@ def _preload_nix_gl():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--ckpt", default="")
+    p.add_argument("--ckpt", default="", help="default: constants.DEFAULT_POLICY")
     p.add_argument("--open-loop", action="store_true")
     p.add_argument("--nominal", action="store_true")
     p.add_argument("--no-pad", action="store_true", help="ignore gamepads")
@@ -83,7 +84,11 @@ def main():
                    help="initial keyboard command (a connected gamepad overrides it)")
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
-    assert args.ckpt or args.open_loop, "give --ckpt or --open-loop"
+    if not args.open_loop:
+        from scout_rl.constants import resolve_ckpt
+
+        args.ckpt = resolve_ckpt(args.ckpt)
+        print(f"policy {args.ckpt}", flush=True)
 
     os.environ.pop("WAYLAND_DISPLAY", None)
     os.environ.setdefault("MUJOCO_GL", "glx")

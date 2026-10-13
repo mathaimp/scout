@@ -4,6 +4,24 @@ import jax.numpy as jp
 ROOT = Path(__file__).resolve().parent
 SCENE_XML = str(ROOT / "assets" / "worlds" / "plane.xml")
 
+# scout_rl/ in the source tree (checkpoints/, logs/); colcon --symlink-install
+# links the package there, so ROS nodes find it too
+PKG_ROOT = ROOT.parent
+# the policy used when none is given (Runtime, play, loco_node, sim.launch.py)
+DEFAULT_POLICY = "checkpoints/loco_v7_16k/ckpt_799801344.npz"
+
+
+def resolve_ckpt(ckpt: str | None = None) -> str:
+    """Checkpoint path to load: None / "" -> DEFAULT_POLICY; a relative path is
+    tried from the current directory, then from PKG_ROOT (so "checkpoints/..."
+    works from anywhere, e.g. ros2 launch); absolute paths as given."""
+    p = Path(ckpt or DEFAULT_POLICY).expanduser()
+    tried = [p] if p.is_absolute() else [Path.cwd() / p, PKG_ROOT / p]
+    for t in tried:
+        if t.is_file():
+            return str(t.resolve())
+    raise FileNotFoundError(f"checkpoint {ckpt or DEFAULT_POLICY!r} not found (tried {', '.join(map(str, tried))})")
+
 # Robot structure
 NUM_JOINTS = 12
 

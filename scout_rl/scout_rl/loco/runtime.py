@@ -1,6 +1,6 @@
 """Deployment runtime: one robot, real time, no physics.
 
-    rt = Runtime("checkpoints/loco_v7_16k/ckpt_799801344.npz")
+    rt = Runtime("checkpoints/<run>/ckpt_<steps>.npz")   # or Runtime(): the default policy
     rt.reset(gyro, grav, yaw)                         # robot standing still
     every 20 ms (50 Hz), with a fresh IMU reading:
         targets = rt.step(gyro, grav, yaw, cmd, hold)  # (10, 12) joint targets
@@ -30,14 +30,18 @@ from scout_rl.loco.controller import Controller
 class Runtime:
     def __init__(self, ckpt: str | None = None, cfg: LocoConfig | None = None,
                  params=None, norm=None):
-        """Policy from `ckpt` (with the gait it was trained with), or from
-        (params, norm) directly (tests)."""
+        """Policy from `ckpt` (with the gait it was trained with; relative paths
+        and the default as in constants.resolve_ckpt), or from (params, norm)
+        directly (tests)."""
+        if params is None:
+            ckpt = C.resolve_ckpt(ckpt)
         if cfg is None:
             cfg = gait_from_ckpt(LocoConfig(), ckpt) if ckpt is not None else LocoConfig()
         self.cfg = cfg
         self.ctrl = Controller(self.cfg, mujoco.MjModel.from_xml_path(C.SCENE_XML))
-        if ckpt is not None:
+        if params is None:
             params, norm, _ = nets.load(ckpt)
+        self.ckpt = ckpt
         self.n_sub = self.ctrl.n_sub
         self.dt = self.ctrl.dt
         ctrl = self.ctrl

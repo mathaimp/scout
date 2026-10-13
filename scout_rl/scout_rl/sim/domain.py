@@ -112,7 +112,7 @@ def apply_domain(
     model: mjx.Model,
     domain: dict,
     cfg: SimConfig,
-    floor_geom_id: int,
+    floor_geom_ids,
     foot_geom_ids=None,
     base_body_id: int = 1,
     dof_start: int = 6,
@@ -135,7 +135,7 @@ def apply_domain(
     body_ipos = model.body_ipos.at[base_body_id].add(domain["com_shift"])
 
     return model.replace(
-        geom_friction=model.geom_friction.at[floor_geom_id, 0].set(
+        geom_friction=model.geom_friction.at[floor_geom_ids, 0].set(
             domain["floor_friction"]
         ),
         dof_frictionloss=model.dof_frictionloss.at[dof_start:].multiply(

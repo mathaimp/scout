@@ -299,7 +299,7 @@ def check_terrain():
     from scout_rl.sim.config import TerrainConfig
     from scout_rl.sim.terrain import Terrain
 
-    cfg = TerrainConfig(levels=4, copies=3, tile=3.0, border=1.0, seed=3)
+    cfg = TerrainConfig(levels=4, copies=3, tile=3.0, border=1.0, seed=3, block=4.0)
     T = Terrain(cfg)
     m = T.build_model()
     d = mujoco.MjData(m)
@@ -316,11 +316,17 @@ def check_terrain():
     err = np.abs(ray - T.ground(px, py)).max()
     assert err < 1e-5, err
     assert np.abs(np.asarray(T.ground(jnp.asarray(px), jnp.asarray(py), xp=jnp)) - T.ground(px, py)).max() < 1e-5
-    # contact settings copied from the plane; flat border
+    # every block heightfield: contact settings copied from the plane, and no
+    # point farther than block * 0.75 from its geom centre (float32 contacts)
     plane = mujoco.MjModel.from_xml_path(C.SCENE_XML)
-    fp, ft = plane.geom("floor").id, m.geom("floor").id
-    for attr in ("geom_friction", "geom_priority", "geom_contype", "geom_conaffinity", "geom_solref", "geom_solimp"):
-        assert np.allclose(getattr(plane, attr)[fp], getattr(m, attr)[ft]), attr
+    fp = plane.geom("floor").id
+    blocks = [i for i in range(m.ngeom) if m.geom(i).name.startswith("floor_")]
+    assert len(blocks) == len(T.blocks()) > 1
+    for ft in blocks:
+        for attr in ("geom_friction", "geom_priority", "geom_contype", "geom_conaffinity", "geom_solref", "geom_solimp"):
+            assert np.allclose(getattr(plane, attr)[fp], getattr(m, attr)[ft]), attr
+        hf = m.hfield_size[m.geom_dataid[ft]]
+        assert np.hypot(hf[0], hf[1]) <= 0.75 * cfg.block, hf
     edge = int(round((cfg.border - cfg.blend) / cfg.res))
     assert max(np.abs(T.H[:edge]).max(), np.abs(T.H[-edge:]).max(),
                np.abs(T.H[:, :edge]).max(), np.abs(T.H[:, -edge:]).max()) == 0.0
@@ -336,7 +342,8 @@ def check_terrain():
         slope.append(np.degrees(np.arctan(np.percentile(np.hypot(gx, gy), 95))))
     assert np.all(np.diff(rough) > 0) and np.all(np.diff(slope) > 0), (rough, slope)
     assert abs(slope[-1] - cfg.slope_deg[1]) < 2.0, slope
-    print(f"terrain check ok: lookup = ray to {err * 1000:.4f} mm, plane contact settings, flat border, "
+    print(f"terrain check ok: lookup = ray to {err * 1000:.4f} mm across {len(blocks)} blocks, plane contact "
+          f"settings, flat border, "
           f"roughness / slope grow with the level (top: undulation p95 {slope[-1]:.1f}°)")
 
 

@@ -299,7 +299,8 @@ def check_terrain_env():
     (h0, c0, v0, f0), (h1, c1, v1, f1) = res["plane"], res["flat terrain"]
     # the bare generator is a marginal open-loop walker: on a flat 5 cm heightfield it
     # occasionally falls where the plane never makes it (triangle edges under a
-    # sliding foot; seen 1/8 to 1/32 in the spike), so allow one in 32
+    # sliding foot; seen 1/8 to 1/32 in the spike, before the map was split
+    # into blocks: some of that was the float32 corner problem), so allow one in 32
     assert f0 == 0 and f1 <= 1 and abs(h1 - h0) < 0.003 and abs(c1 - c0) < 0.05 and abs(v1 - v0) < 0.03, res
 
     env = LocoEnv(replace(base, sim=replace(base.sim, terrain=TerrainConfig())), 256)
@@ -311,9 +312,10 @@ def check_terrain_env():
     T = env.sim.terrain
     off = np.abs(q[:, None, :2] - T.tiles["centre"][None]).max(-1).min(-1)  # distance to the nearest tile centre
     assert off.max() <= T.cfg.tile / 2 - T.cfg.spawn_margin + 1e-4, off.max()
-    floor = env.sim.mj_model.geom("floor").id
+    floor = np.asarray(env.sim.floor_geom_ids)
+    assert len(floor) == len(T.blocks())
     mf = jax.vmap(env.sim.model_for)(st.sim.domain).geom_friction[:, floor, 0]
-    assert np.allclose(mf, st.sim.domain["floor_friction"]), "floor friction randomization misses the heightfield"
+    assert np.allclose(mf, st.sim.domain["floor_friction"][:, None]), "floor friction randomization misses the heightfield"
     print(f"terrain env check ok: flat terrain = plane (falls {f1} vs {f0} of {n}, height {h1 * 1000:.1f} vs {h0 * 1000:.1f} mm, contact "
           f"{c1:.2f} vs {c0:.2f}, vx {v1:.3f} vs {v0:.3f}); terrain spawns: lowest sole {sole.min() * 1000:.1f} mm "
           f"above ground, inside tiles; floor friction randomized")

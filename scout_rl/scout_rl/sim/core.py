@@ -76,7 +76,9 @@ class Sim:
         self._data_template = mjx.make_data(m, impl="warp", naconmax=nacon * n_envs, njmax=cfg.njmax)
 
         # ids / addresses
-        self.floor_geom_id = m.geom("floor").id
+        # the plane's "floor", or the terrain's heightfield blocks "floor_<i>"
+        self.floor_geom_ids = jp.array([i for i in range(m.ngeom) if m.geom(i).name == "floor"
+                                        or m.geom(i).name.startswith("floor_")])
         self.foot_geom_ids = jp.array([m.geom(n).id for n in ("fl_foot", "fr_foot", "bl_foot", "br_foot")])
         # foot_contact_scale assumes direct-mode (negative) foot solref
         assert (m.geom_solref[np.asarray(self.foot_geom_ids)] < 0).all(), "feet need solref=(-k,-b)"
@@ -127,9 +129,10 @@ class Sim:
         x, y = qpos[0], qpos[1]
         return (x < t.x[0] + m) | (x > t.x[-1] - m) | (y < t.y[0] + m) | (y > t.y[-1] - m)
 
-    def _spawn(self, rng, level):
+    def _spawn(self, rng, level, yaw=None):
         """Terrain spawn: (x, y, yaw, ground) on a tile of `level` (None: any
-        tile), anywhere inside its margin, random heading; ground = the highest
+        tile), anywhere inside its margin, random heading (or `yaw` where it is
+        not NaN; the position does not depend on it); ground = the highest
         point under the base and the four feet, so nothing starts buried."""
         k_t, k_p, k_y = jax.random.split(rng, 3)
         n = self._tile_level.shape[0]
@@ -140,7 +143,8 @@ class Sim:
             tile = jax.random.choice(k_t, n, p=p / jp.sum(p))
         half = self.cfg.terrain.tile / 2 - self.cfg.terrain.spawn_margin
         xy = self._tile_centre[tile] + jax.random.uniform(k_p, (2,), minval=-half, maxval=half)
-        yaw = jax.random.uniform(k_y, (), minval=-jp.pi, maxval=jp.pi)
+        drawn = jax.random.uniform(k_y, (), minval=-jp.pi, maxval=jp.pi)
+        yaw = drawn if yaw is None else jp.where(jp.isnan(yaw), drawn, yaw)
         c, s = jp.cos(yaw), jp.sin(yaw)
         pts = jp.concatenate([jp.zeros((1, 2)), self._feet_xy @ jp.array([[c, s], [-s, c]])], 0) + xy
         return xy, yaw, jp.max(self.ground(pts[:, 0], pts[:, 1]))
@@ -151,6 +155,7 @@ class Sim:
         joint_pos: jax.Array | None = None,
         base_height: float | None = None,
         level: jax.Array | None = None,
+        yaw: jax.Array | None = None,
     ) -> SimState:
         """Fresh episode at `joint_pos` (default: stand keyframe).
 
@@ -158,7 +163,8 @@ class Sim:
         (command + calibration offset), and every history buffer starts
         full of the initial values — no startup transients. On terrain the
         robot spawns on a random tile (of `level`, if given) with a random
-        heading, `base_height` above the highest ground under it.
+        heading (`yaw` overrides it where not NaN; evaluation only),
+        `base_height` above the highest ground under it.
         """
         domain = dom_fn.sample_domain(rng, self.cfg)
         target = self.stand_pose if joint_pos is None else joint_pos
@@ -168,7 +174,7 @@ class Sim:
         qpos = jp.array(self.mj_model.key_qpos[0])
         qpos = qpos.at[2].set(self.stand_height if base_height is None else base_height)
         if self.terrain:  # separate key: the plane's draws stay exactly as before
-            xy, yaw, g = self._spawn(jax.random.fold_in(rng, 1), level)
+            xy, yaw, g = self._spawn(jax.random.fold_in(rng, 1), level, yaw)
             qpos = qpos.at[:2].set(xy).at[2].add(g)
             qpos = qpos.at[3:7].set(jp.array([jp.cos(yaw / 2), 0.0, 0.0, jp.sin(yaw / 2)]))
         qpos = qpos.at[C.QPOS_JOINT_START:].set(q0)
@@ -197,7 +203,7 @@ class Sim:
         if not self.cfg.randomize:
             return self.mjx_model
         return dom_fn.apply_domain(
-            self.mjx_model, domain, self.cfg, floor_geom_id=self.floor_geom_id,
+            self.mjx_model, domain, self.cfg, floor_geom_ids=self.floor_geom_ids,
             foot_geom_ids=self.foot_geom_ids,
         )
 

@@ -170,6 +170,10 @@ class TerrainConfig:
     border: float = 3.0  # m of flat ground around the grid
     edge_stop: float = 1.0  # m, episodes end (as a time-out) this close to the map edge
     res: float = 0.05  # m, heightfield spacing (2 cm made MJX drop contacts)
+    # m, the map is built from heightfield geoms of this size: MJX Warp collides
+    # in float32 relative to each geom's centre, and 20+ m out from it (the
+    # corners of a single 48 m field) contacts went wrong and robots fell on flat ground
+    block: float = 8.0
     rough_amp: tuple = (0.005, 0.04)  # m, uniform 0..amp per vertex, level 0 -> top
     slope_deg: tuple = (0.0, 10.0)  # undulation steepness (95th percentile), level 0 -> top
     wavelength: tuple = (1.0, 3.0)  # m, undulation band

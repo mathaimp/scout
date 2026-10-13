@@ -143,9 +143,11 @@ class LocoEnv:
         ])
 
     # -------------------------------------------------------------- reset
-    def reset(self, rng):
+    def reset(self, rng, level=None, yaw=None):
+        """level / yaw: terrain spawn tile level and heading (Sim.reset); the
+        auto-resets inside step() always use a random tile."""
         k = jax.random.split(rng, 6)
-        sim_state = self.sim.reset(k[0], joint_pos=self.q_stand)
+        sim_state = self.sim.reset(k[0], joint_pos=self.q_stand, level=level, yaw=yaw)
         cmd, mode, offset, timer = self._sample_command(k[1])
         yaw_meas = self.sim.measure_yaw(sim_state, k[5])
         heading = heading_fn.wrap(yaw_meas + offset)

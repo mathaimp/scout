@@ -5,6 +5,9 @@
     terrain.ground(x, y)            # exact ground height under (x, y): numpy, or jax with xp=jnp
     terrain.tiles                   # per spawn tile: centre, level, ground height at the centre
 
+The map is built from `block`-sized heightfield geoms "floor_<i>" sharing
+their edge vertices (one continuous surface; see TerrainConfig.block).
+
 Two noise layers, both scaled per row (difficulty level d = row / (levels - 1)):
   roughness   uniform 0..rough_amp(d) at every heightfield vertex
   undulation  band-limited noise (wavelengths 1-3 m) scaled so its 95th
@@ -91,9 +94,11 @@ class Terrain:
 
     # -------------------------------------------------------------- model
     def build_model(self, scene_xml: str = C.SCENE_XML) -> mujoco.MjModel:
-        """The scene with its plane floor replaced by this heightfield, which
-        keeps the name "floor" and every contact setting of the plane
-        (friction, priority, collision groups, solver params)."""
+        """The scene with its plane floor replaced by this terrain: block
+        heightfield geoms "floor_0", "floor_1", ... that keep every contact
+        setting of the plane (friction, priority, collision groups, solver
+        params). Each block's vertices are a window of H, so the surface and
+        its triangulation are exactly those of one big heightfield."""
         spec = mujoco.MjSpec.from_file(scene_xml)
         floor = spec.geom("floor")
         contact = dict(friction=np.array(floor.friction), priority=floor.priority, contype=floor.contype,
@@ -102,11 +107,21 @@ class Terrain:
         material = floor.material
         spec.delete(floor)
 
-        lo, hi = float(self.H.min()), float(self.H.max())
-        elev = max(hi - lo, 1e-3)
-        rx, ry = (self.x[-1] - self.x[0]) / 2, (self.y[-1] - self.y[0]) / 2
-        hf = spec.add_hfield(name="terrain", nrow=self.H.shape[0], ncol=self.H.shape[1], size=[rx, ry, elev, 0.1])
-        hf.userdata = ((self.H - lo) / elev).ravel().tolist()
-        spec.worldbody.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_HFIELD, hfieldname="terrain",
-                                pos=[self.x[0] + rx, self.y[0] + ry, lo], material=material, **contact)
+        for i, (r0, r1, c0, c1) in enumerate(self.blocks()):
+            H = self.H[r0:r1 + 1, c0:c1 + 1]
+            lo, hi = float(H.min()), float(H.max())
+            elev = max(hi - lo, 1e-3)
+            rx, ry = (self.x[c1] - self.x[c0]) / 2, (self.y[r1] - self.y[r0]) / 2
+            hf = spec.add_hfield(name=f"terrain_{i}", nrow=H.shape[0], ncol=H.shape[1], size=[rx, ry, elev, 0.1])
+            hf.userdata = ((H - lo) / elev).ravel().tolist()
+            spec.worldbody.add_geom(name=f"floor_{i}", type=mujoco.mjtGeom.mjGEOM_HFIELD, hfieldname=f"terrain_{i}",
+                                    pos=[self.x[c0] + rx, self.y[r0] + ry, lo], material=material, **contact)
         return spec.compile()
+
+    def blocks(self):
+        """(first row, last row, first col, last col) vertex windows of H, one
+        per heightfield geom; neighbours share their edge row / column."""
+        n = max(int(round(self.cfg.block / self.cfg.res)), 1)  # cells per block
+        rows = [(a, min(a + n, self.H.shape[0] - 1)) for a in range(0, self.H.shape[0] - 1, n)]
+        cols = [(a, min(a + n, self.H.shape[1] - 1)) for a in range(0, self.H.shape[1] - 1, n)]
+        return [(r0, r1, c0, c1) for r0, r1 in rows for c0, c1 in cols]

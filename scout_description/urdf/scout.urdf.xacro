@@ -8,11 +8,24 @@
 
   Generated file (regenerate after editing, from src/scout/):
     xacro scout_description/urdf/scout.urdf.xacro -o scout_description/urdf/scout.urdf
+
+  Optional sensors (urdf/sensors/), e.g. xacro scout.urdf.xacro camera:=true
+    camera  RealSense D455 at the front of the body
+  Mount poses are placeholders until measured on the robot.
 -->
 
   <!-- Include Macros -->
   <xacro:include filename="$(find scout_description)/urdf/scout_macro.xacro" />
   <xacro:include filename="$(find scout_description)/urdf/accessories.urdf.xacro" />
+
+  <!-- SENSORS -->
+  <xacro:arg name="camera" default="false"/>
+  <xacro:if value="$(arg camera)">
+    <xacro:include filename="$(find scout_description)/urdf/sensors/d455.xacro" />
+    <!-- flat against the front face (x 0.180, z -0.037..0.048), centred on it, level;
+         xyz is the bottom screw: the case's back is 10.2 mm behind it -->
+    <xacro:d455 parent="base_link" xyz="0.190 0 -0.0095" rpy="0 0 0"/>
+  </xacro:if>
 
   <!-- Robot description -->
   <!-- STATIC Links -->

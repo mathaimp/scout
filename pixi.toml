@@ -33,6 +33,7 @@ tensorboard = ">=2.20.0,<3"
 wandb = ">=0.30.0,<0.31"
 tqdm = ">=4.70.1,<5"
 ros-jazzy-realsense2-description = ">=4.58.4,<5"
+ros-jazzy-depth-image-proc = ">=5.0.13,<6"
 
 [activation]
 scripts = ["../../install/setup.sh"]
@@ -41,6 +42,10 @@ scripts = ["../../install/setup.sh"]
 GZ_SIM_SYSTEM_PLUGIN_PATH = "${PIXI_PROJECT_ROOT}/.pixi/envs/default/lib"
 TERM = "xterm-256color"
 XLA_FLAGS = '--xla_gpu_triton_gemm_any=true'
+# last, so it never shadows the nix libs: the NVIDIA GLX driver (nixglhost)
+# dlopens libxcb-glx, libX11-xcb, ... by name, and on NixOS only this env has
+# them. Without it Gazebo's camera rendering and GUI fail ("Could not initialize GLX")
+LD_LIBRARY_PATH = "${LD_LIBRARY_PATH}:${PIXI_PROJECT_ROOT}/.pixi/envs/default/lib"
 
 [pypi-dependencies]
 jax = { version = ">=0.7.1, <0.8", extras = ["cuda12"] }

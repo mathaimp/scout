@@ -12,6 +12,10 @@
 
   Generated file (regenerate after editing, from src/scout/):
     xacro scout_description/urdf/scout.urdf.xacro -o scout_description/urdf/scout.urdf
+
+  Optional sensors (urdf/sensors/), e.g. xacro scout.urdf.xacro camera:=true
+    camera  RealSense D455 at the front of the body
+  Mount poses are placeholders until measured on the robot.
 -->
   <material name="Purple">
     <color rgba="0.7 0.4 1.0 1"/>

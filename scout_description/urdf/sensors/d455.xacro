@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://ros.org/wiki/xacro">
+<!--
+  Intel RealSense D455 with a Gazebo RGB-D sensor.
+
+    <xacro:include filename="$(find scout_description)/urdf/sensors/d455.xacro"/>
+    <xacro:d455 parent="base_link" xyz="..." rpy="..."/>
+
+  Frames follow realsense2_description's _d455.urdf.xacro (use_nominal_extrinsics):
+  camera_bottom_screw_frame (the tripod screw, = xyz/rpy) -> camera_link (between
+  the IR cameras, on the glass) -> camera_depth_frame / camera_color_frame and their
+  _optical_frame children (z forward, x right, y down). Not using that macro itself:
+  its inertia ("not reliable", 0.0039 kg m^2) lumps into base_link in Gazebo.
+  Set nominal_frames:=false on the robot, where the realsense2_camera driver
+  publishes the calibrated depth / color frames below camera_link.
+
+  The sim camera sits at the color camera and its depth is aligned to color, so
+  the topics are those of the real driver with
+    align_depth.enable:=true pointcloud.enable:=true
+  (scout_gazebo/config/bridge_d455.yaml):
+    camera/camera/color/image_raw, color/camera_info
+    camera/camera/aligned_depth_to_color/image_raw, aligned_depth_to_color/camera_info
+    camera/camera/depth/color/points
+  all in camera_color_optical_frame (the points from depth_image_proc, see
+  scout_gazebo/launch/gazebo.launch.py).
+-->
+  <xacro:macro name="d455" params="parent xyz rpy name:=camera nominal_frames:=true">
+    <!-- datasheet: 124 x 26 x 29 mm; mass approximate -->
+    <xacro:property name="w" value="0.124"/>
+    <xacro:property name="h" value="0.029"/>
+    <xacro:property name="d" value="0.026"/>
+    <xacro:property name="m" value="0.1"/>
+    <!-- nominal offsets as in _d455.urdf.xacro -->
+    <xacro:property name="mount_to_center" value="0.0158"/>
+    <xacro:property name="glass" value="${0.1e-3 + 4.55e-3}"/>
+    <xacro:property name="depth_py" value="0.0475"/>
+    <xacro:property name="color_py" value="-0.059"/>
+
+    <joint name="${name}_joint" type="fixed">
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+      <parent link="${parent}"/>
+      <child link="${name}_bottom_screw_frame"/>
+    </joint>
+    <link name="${name}_bottom_screw_frame"/>
+
+    <joint name="${name}_link_joint" type="fixed">
+      <origin xyz="${mount_to_center - glass} ${depth_py} ${h/2}" rpy="0 0 0"/>
+      <parent link="${name}_bottom_screw_frame"/>
+      <child link="${name}_link"/>
+    </joint>
+    <link name="${name}_link">
+      <visual>
+        <origin xyz="${glass} ${-depth_py} 0" rpy="${pi/2} 0 ${pi/2}"/>
+        <geometry>
+          <mesh filename="package://realsense2_description/meshes/d455.stl" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="aluminum"><color rgba="0.5 0.5 0.5 1"/></material>
+      </visual>
+      <collision>
+        <origin xyz="${glass - d/2} ${-depth_py} 0" rpy="0 0 0"/>
+        <geometry><box size="${d} ${w} ${h}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${glass - d/2} ${-depth_py} 0" rpy="0 0 0"/>
+        <mass value="${m}"/>
+        <inertia ixx="${m/12*(w*w + h*h)}" ixy="0" ixz="0"
+                 iyy="${m/12*(d*d + h*h)}" iyz="0"
+                 izz="${m/12*(d*d + w*w)}"/>
+      </inertial>
+    </link>
+
+    <xacro:if value="${nominal_frames}">
+      <joint name="${name}_depth_joint" type="fixed">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <parent link="${name}_link"/>
+        <child link="${name}_depth_frame"/>
+      </joint>
+      <link name="${name}_depth_frame"/>
+      <joint name="${name}_depth_optical_joint" type="fixed">
+        <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+        <parent link="${name}_depth_frame"/>
+        <child link="${name}_depth_optical_frame"/>
+      </joint>
+      <link name="${name}_depth_optical_frame"/>
+
+      <joint name="${name}_color_joint" type="fixed">
+        <origin xyz="0 ${color_py} 0" rpy="0 0 0"/>
+        <parent link="${name}_link"/>
+        <child link="${name}_color_frame"/>
+      </joint>
+      <link name="${name}_color_frame"/>
+      <joint name="${name}_color_optical_joint" type="fixed">
+        <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+        <parent link="${name}_color_frame"/>
+        <child link="${name}_color_optical_frame"/>
+      </joint>
+      <link name="${name}_color_optical_frame"/>
+    </xacro:if>
+
+    <!-- Gazebo: the sensor looks along +x of camera_link, at the color camera.
+         87 deg horizontal FOV (the depth FOV), 640 x 480 at 30 Hz, depth 0.4-10 m. -->
+    <gazebo reference="${name}_link">
+      <sensor name="${name}" type="rgbd_camera">
+        <pose>0 ${color_py} 0 0 0 0</pose>
+        <always_on>1</always_on>
+        <update_rate>30</update_rate>
+        <visualize>false</visualize>
+        <topic>${name}</topic>
+        <gz_frame_id>${name}_color_optical_frame</gz_frame_id>
+        <camera>
+          <horizontal_fov>1.5184</horizontal_fov>
+          <image>
+            <width>640</width>
+            <height>480</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>50</far>
+          </clip>
+          <depth_camera>
+            <clip>
+              <near>0.4</near>
+              <far>10</far>
+            </clip>
+          </depth_camera>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+</robot>

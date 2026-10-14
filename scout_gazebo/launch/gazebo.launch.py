@@ -4,7 +4,8 @@ import os
 from launch import LaunchDescription
 from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.descriptions import ComposableNode
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from launch.actions import (
@@ -22,13 +23,17 @@ from launch.conditions import IfCondition
 def generate_launch_description():
     package_path = get_package_share_path("scout_description")
     default_model_path = package_path / "urdf/scout.urdf.xacro"
-    bridge_config_path = os.path.join(
-        get_package_share_path("scout_gazebo"), "config", "bridge.yaml"
-    )
+    config_path = os.path.join(get_package_share_path("scout_gazebo"), "config")
+    bridge_config_path = os.path.join(config_path, "bridge.yaml")
 
     gui_arg = DeclareLaunchArgument(
         name="gui",
         default_value="true",
+    )
+    camera_arg = DeclareLaunchArgument(
+        name="camera",
+        default_value="false",
+        description="add the RealSense D455 (scout.urdf.xacro camera:=true)",
     )
     model_arg = DeclareLaunchArgument(
         name="model",
@@ -46,7 +51,9 @@ def generate_launch_description():
     )
 
     robot_description = ParameterValue(
-        Command(["xacro ", LaunchConfiguration("model")]), value_type=str
+        Command(["xacro ", LaunchConfiguration("model"),
+                 " camera:=", LaunchConfiguration("camera")]),
+        value_type=str,
     )
 
     robot_state_publisher_node = Node(
@@ -97,6 +104,39 @@ def generate_launch_description():
         create_own_container="False",
         use_composition="False",
     )
+    camera_bridge = RosGzBridge(
+        bridge_name="camera_bridge",
+        config_file=os.path.join(config_path, "bridge_d455.yaml"),
+        container_name="ros_gz_container",
+        create_own_container="False",
+        use_composition="False",
+        condition=IfCondition(LaunchConfiguration("camera")),
+    )
+    # the D455 point cloud from the color + aligned depth images, as the real
+    # driver's depth/color/points (Gazebo's own cloud has the wrong frame)
+    cam = "camera/camera/"
+    camera_points = ComposableNodeContainer(
+        name="camera_points_container",
+        namespace="",
+        package="rclcpp_components",
+        executable="component_container",
+        composable_node_descriptions=[
+            ComposableNode(
+                package="depth_image_proc",
+                plugin="depth_image_proc::PointCloudXyzrgbNode",
+                name="camera_points",
+                parameters=[{"use_sim_time": True}],
+                remappings=[
+                    ("rgb/image_rect_color", cam + "color/image_raw"),
+                    ("rgb/camera_info", cam + "color/camera_info"),
+                    ("depth_registered/image_rect", cam + "aligned_depth_to_color/image_raw"),
+                    ("points", cam + "depth/color/points"),
+                ],
+            )
+        ],
+        parameters=[{"use_sim_time": True}],
+        condition=IfCondition(LaunchConfiguration("camera")),
+    )
 
     load_joint_state_controller = ExecuteProcess(
         cmd=[
@@ -129,16 +169,25 @@ def generate_launch_description():
     resource_path = AppendEnvironmentVariable(
         "GZ_SIM_RESOURCE_PATH", str(package_path.parent)
     )
+    # the D455 mesh (package://realsense2_description), from the pixi env
+    realsense_path = AppendEnvironmentVariable(
+        "GZ_SIM_RESOURCE_PATH",
+        str(get_package_share_path("realsense2_description").parent),
+    )
 
     return LaunchDescription(
         [
             resource_path,
+            realsense_path,
             gui_arg,
+            camera_arg,
             model_arg,
             world_arg,
             robot_state_publisher_node,
             gzserver_cmd,
             bridge,
+            camera_bridge,
+            camera_points,
             gzclient_cmd,
             spawn_entity,
             RegisterEventHandler(

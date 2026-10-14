@@ -1,0 +1,28 @@
+# D455 (scout_description/urdf/sensors/d455.xacro, started with camera:=true).
+# ROS names as the realsense2_camera driver with
+# align_depth.enable:=true pointcloud.enable:=true; frame camera_color_optical_frame.
+# camera/camera/depth/color/points comes from depth_image_proc (gazebo.launch.py):
+# Gazebo's own cloud is in the x-forward camera frame but stamped with the optical one.
+- ros_topic_name: "camera/camera/color/image_raw"
+  gz_topic_name: "camera/image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "camera/camera/color/camera_info"
+  gz_topic_name: "camera/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "camera/camera/aligned_depth_to_color/image_raw"
+  gz_topic_name: "camera/depth_image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "camera/camera/aligned_depth_to_color/camera_info"
+  gz_topic_name: "camera/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS

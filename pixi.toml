@@ -11,7 +11,7 @@ build = {cmd = 'bash -c "cd ../.. && colcon build --symlink-install"', inputs = 
 [dependencies]
 ros-jazzy-ros-base = ">=0.11.0,<0.12"
 colcon-common-extensions = ">=0.3.0,<0.4"
-setuptools = "<=58.2.0"
+setuptools = ">=68,<70"
 ros-jazzy-joint-state-publisher = ">=2.4.0,<3"
 ros-jazzy-robot-state-publisher = ">=3.3.3,<4"
 ros-jazzy-joint-state-publisher-gui = ">=2.4.0,<3"
@@ -32,6 +32,7 @@ ros-jazzy-joy = ">=3.3.0,<4"
 tensorboard = ">=2.20.0,<3"
 wandb = ">=0.30.0,<0.31"
 tqdm = ">=4.70.1,<5"
+ros-jazzy-realsense2-description = ">=4.58.4,<5"
 
 [activation]
 scripts = ["../../install/setup.sh"]

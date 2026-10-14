@@ -300,8 +300,9 @@ def check_terrain_env():
     # the bare generator is a marginal open-loop walker: on a flat 5 cm heightfield it
     # occasionally falls where the plane never makes it (triangle edges under a
     # sliding foot; seen 1/8 to 1/32 in the spike, before the map was split
-    # into blocks: some of that was the float32 corner problem), so allow one in 32
-    assert f0 == 0 and f1 <= 1 and abs(h1 - h0) < 0.003 and abs(c1 - c0) < 0.05 and abs(v1 - v0) < 0.03, res
+    # into blocks: some of that was the float32 corner problem); after it, runs of
+    # this check gave 0-2 (GPU run-to-run noise), so allow two in 32
+    assert f0 == 0 and f1 <= 2 and abs(h1 - h0) < 0.003 and abs(c1 - c0) < 0.05 and abs(v1 - v0) < 0.03, res
 
     env = LocoEnv(replace(base, sim=replace(base.sim, terrain=TerrainConfig())), 256)
     st = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(1), 256))

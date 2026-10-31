@@ -16,6 +16,7 @@
   <exec_depend>xacro</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>realsense2_description</exec_depend>  <!-- D455 mesh (urdf/sensors/d455.xacro) -->
+  <exec_depend>livox_gz_sim</exec_depend>  <!-- Mid-360 (scout.urdf.xacro lidar:=true) -->
 
   <export>
     <build_type>ament_cmake</build_type>

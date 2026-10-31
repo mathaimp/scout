@@ -11,6 +11,7 @@
 
   Optional sensors (urdf/sensors/), e.g. xacro scout.urdf.xacro camera:=true
     camera  RealSense D455 at the front of the body
+    lidar   Livox Mid-360 on top of the body (from the livox_gz_sim package)
   Mount poses are placeholders until measured on the robot.
 -->
 
@@ -25,6 +26,16 @@
     <!-- flat against the front face (x 0.180, z -0.037..0.048), centred on it, level;
          xyz is the bottom screw: the case's back is 10.2 mm behind it -->
     <xacro:d455 parent="base_link" xyz="0.190 0 -0.0095" rpy="0 0 0"/>
+  </xacro:if>
+  <xacro:arg name="lidar" default="false"/>
+  <xacro:if value="$(arg lidar)">
+    <!-- livox_gz_sim: the real scan pattern, published as livox_ros_driver2 -->
+    <xacro:include filename="$(find livox_gz_sim)/urdf/mid360.xacro" />
+    <!-- on the top plate (MAINBODY top z 0.050), centred, +x (logo side) forward;
+         the origin is the centre of the sensor's bottom face -->
+    <xacro:mid360 parent="base_link">
+      <origin xyz="0 0 0.050" rpy="0 0 0"/>
+    </xacro:mid360>
   </xacro:if>
 
   <!-- Robot description -->

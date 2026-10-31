@@ -35,6 +35,11 @@ def generate_launch_description():
         default_value="false",
         description="add the RealSense D455 (scout.urdf.xacro camera:=true)",
     )
+    lidar_arg = DeclareLaunchArgument(
+        name="lidar",
+        default_value="false",
+        description="add the Livox Mid-360 (scout.urdf.xacro lidar:=true)",
+    )
     model_arg = DeclareLaunchArgument(
         name="model",
         default_value=str(default_model_path),
@@ -52,7 +57,8 @@ def generate_launch_description():
 
     robot_description = ParameterValue(
         Command(["xacro ", LaunchConfiguration("model"),
-                 " camera:=", LaunchConfiguration("camera")]),
+                 " camera:=", LaunchConfiguration("camera"),
+                 " lidar:=", LaunchConfiguration("lidar")]),
         value_type=str,
     )
 
@@ -174,13 +180,20 @@ def generate_launch_description():
         "GZ_SIM_RESOURCE_PATH",
         str(get_package_share_path("realsense2_description").parent),
     )
+    # the Mid-360 mesh (package://livox_gz_sim), from the workspace
+    livox_path = AppendEnvironmentVariable(
+        "GZ_SIM_RESOURCE_PATH",
+        str(get_package_share_path("livox_gz_sim").parent),
+    )
 
     return LaunchDescription(
         [
             resource_path,
             realsense_path,
+            livox_path,
             gui_arg,
             camera_arg,
+            lidar_arg,
             model_arg,
             world_arg,
             robot_state_publisher_node,

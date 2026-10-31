@@ -1,0 +1,3 @@
+[submodule "livox_gz_sim"]
+	path = livox_gz_sim
+	url = https://github.com/mathaimp/livox_gz_sim.git

@@ -6,7 +6,7 @@ platforms = ["linux-64"]
 version = "0.1.0"
 
 [tasks]
-build = {cmd = 'bash -c "cd ../.. && colcon build --symlink-install"', inputs = ["."]}
+build = {cmd = 'bash -c "cd ../.. && colcon build --symlink-install"'}
 
 [dependencies]
 ros-jazzy-ros-base = ">=0.11.0,<0.12"
@@ -34,6 +34,7 @@ wandb = ">=0.30.0,<0.31"
 tqdm = ">=4.70.1,<5"
 ros-jazzy-realsense2-description = ">=4.58.4,<5"
 ros-jazzy-depth-image-proc = ">=5.0.13,<6"
+ros-jazzy-livox-ros-driver2 = ">=1.2.4,<2"
 
 [activation]
 scripts = ["../../install/setup.sh"]

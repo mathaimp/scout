@@ -15,6 +15,7 @@
 
   Optional sensors (urdf/sensors/), e.g. xacro scout.urdf.xacro camera:=true
     camera  RealSense D455 at the front of the body
+    lidar   Livox Mid-360 on top of the body (from the livox_gz_sim package)
   Mount poses are placeholders until measured on the robot.
 -->
   <material name="Purple">

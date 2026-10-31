@@ -1,5 +1,6 @@
-# D455 view: robot, camera frames, color + depth images, point cloud.
-#   rviz2 -d $(ros2 pkg prefix scout_description)/share/scout_description/rviz/camera.rviz
+# Sensor view: robot, sensor frames, D455 color + depth images and point cloud,
+# Mid-360 point cloud (each display just stays empty when its sensor is off).
+#   rviz2 -d $(ros2 pkg prefix scout_description)/share/scout_description/rviz/sensors.rviz
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
@@ -36,6 +37,7 @@ Visualization Manager:
         camera_link: {Value: true}
         camera_color_optical_frame: {Value: true}
         base_link: {Value: true}
+        livox_frame: {Value: true}
     - Class: rviz_default_plugins/PointCloud2
       Name: Points
       Enabled: true
@@ -45,6 +47,17 @@ Visualization Manager:
       Style: Points
       Size (Pixels): 2
       Color Transformer: RGB8
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar
+      Enabled: true
+      Topic:
+        Value: /livox/lidar
+        Reliability Policy: Best Effort
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: AxisColor
+      Axis: Z
       Decay Time: 0
     - Class: rviz_default_plugins/Image
       Name: Color
@@ -69,7 +82,7 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/Orbit
       Target Frame: base_link
-      Distance: 2.0
+      Distance: 4.0
       Pitch: 0.45
       Yaw: 3.6
       Focal Point: {X: 0.6, Y: 0, Z: 0}

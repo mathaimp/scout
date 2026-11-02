@@ -14,9 +14,9 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jp
 import mujoco
+import mujoco.mjx.warp as mjxw
 import numpy as np
 from mujoco import mjx
-import mujoco.mjx.warp as mjxw
 
 from scout_rl import constants as C
 from scout_rl.sim import domain as dom_fn

@@ -15,8 +15,8 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float64MultiArray
 
-from scout_msgs.msg import JointTargets
 from scout_control.core import ChunkPlayer
+from scout_msgs.msg import JointTargets
 
 
 class GazeboStreamer(Node):

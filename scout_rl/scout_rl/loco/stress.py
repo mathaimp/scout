@@ -349,7 +349,10 @@ def aggregate(rows, scen_names):
         rs = [r for r in rows if r["cmd"].split(" | ")[0] == s]
         walk = [r for r in rs if not r["cmd"].endswith("stand")]
         stand = [r for r in rs if r["cmd"].endswith("stand")]
-        nm = lambda key, sub: float(np.nanmean([r[key] for r in sub])) if sub else float("nan")
+
+        def nm(key, sub):
+            return float(np.nanmean([r[key] for r in sub])) if sub else float("nan")
+
         hdg = [r for r in rs if "hdg" in r["cmd"]]
         out.append(
             dict(
@@ -398,7 +401,7 @@ def table(name, desc, pol, gen):
         "| scenario | " + " | ".join(h for _, h, _ in COLS) + " |",
         "|---|" + "---|" * len(COLS),
     ]
-    for p, g in zip(pol, gen):
+    for p, g in zip(pol, gen, strict=True):
         cells = []
         for k, _, f in COLS:
             fp = "—" if np.isnan(p[k]) else f.format(p[k]).strip()
@@ -419,11 +422,10 @@ def _jsonable(x):
 
 
 def run_group(name, ckpt, per, outdir):
+    from scout_rl.loco.config import gait_from_ckpt
     from scout_rl.loco.env import LocoEnv
     from scout_rl.loco.evaluate import rollout, summarize
     from scout_rl.loco.networks import load_actor
-
-    from scout_rl.loco.config import gait_from_ckpt
 
     g = GROUPS[name]
     cfg = gait_from_ckpt(group_config(g), ckpt)  # the generator rows run on the same gait
@@ -431,7 +433,10 @@ def run_group(name, ckpt, per, outdir):
     env = LocoEnv(cfg, n)
     if g.get("schedule"):
         labels, sched, hold = build_schedule(g, cfg, per * 4)
-        cmd_at = lambda t: sched[min(t, len(sched) - 1)]
+
+        def cmd_at(t):
+            return sched[min(t, len(sched) - 1)]
+
         # envs whose command changes over time get NaN so summarize() treats
         # them as schedules (RMS error, no tracking ratio / heading drift)
         cmds_nominal = sched[0].copy()
@@ -439,9 +444,15 @@ def run_group(name, ckpt, per, outdir):
         override, scen_names = None, C_SCHEDULES
     else:
         labels, cmds, hold, dom = build_constant(g, cfg, per)
-        cmd_at = lambda t: cmds
+
+        def cmd_at(t):
+            return cmds
+
         cmds_nominal = cmds
-        override = lambda st: st._replace(sim=st.sim._replace(domain=dom))
+
+        def override(st):
+            return st._replace(sim=st.sim._replace(domain=dom))
+
         scen_names = [s for s, _ in g["scen"]]
 
     assert len(labels) == n, (len(labels), n)

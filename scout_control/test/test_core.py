@@ -5,7 +5,6 @@ python -m pytest scout_control/test -q
 
 import mujoco
 import numpy as np
-
 from scout_control.core import (
     ESTOP,
     STANDBY,
@@ -16,6 +15,7 @@ from scout_control.core import (
     imu_to_robot,
     tilt,
 )
+
 from scout_rl import constants as C
 
 

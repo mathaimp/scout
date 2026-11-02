@@ -5,7 +5,7 @@ policy/env layer (gait, observations, rewards) builds on top of this.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, Tuple
+from typing import ClassVar
 
 import jax
 import jax.numpy as jp
@@ -34,7 +34,7 @@ class ServoConfig:
     # datasheet deadband 2 µs on a 2000 µs / 270° span = 0.27°
     deadband: float = 0.0047  # rad
 
-    _CURVE: ClassVar[Tuple[Tuple[float, float, float], ...]] = (
+    _CURVE: ClassVar[tuple[tuple[float, float, float], ...]] = (
         (5.0, 2.84, 8.06),
         (6.0, 3.14, 8.73),
         (7.4, 3.43, 9.52),
@@ -54,11 +54,11 @@ class ServoConfig:
         return jp.where(voltage >= xs[1], upper, lower)
 
     def stall_torque_at(self, voltage) -> jax.Array:
-        vs, taus, _ = zip(*self._CURVE)
+        vs, taus, _ = zip(*self._CURVE, strict=True)
         return self._interp1(voltage, vs, taus)
 
     def no_load_speed_at(self, voltage) -> jax.Array:
-        vs, _, omegas = zip(*self._CURVE)
+        vs, _, omegas = zip(*self._CURVE, strict=True)
         return self._interp1(voltage, vs, omegas)
 
     @property

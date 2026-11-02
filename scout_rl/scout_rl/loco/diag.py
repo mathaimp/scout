@@ -230,7 +230,7 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
                 np.array(
                     [
                         r["fz"][t + 1 : t + 4, e, f].max()
-                        for t, e, f in zip(tt, ee, ff)
+                        for t, e, f in zip(tt, ee, ff, strict=True)
                         if t + 4 <= len(r["fz"])
                     ]
                 )

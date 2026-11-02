@@ -45,7 +45,7 @@ def sole_depths(m: mujoco.MjModel) -> np.ndarray:
     d.qpos[:3], d.qpos[3:7] = 0.0, [1.0, 0.0, 0.0, 0.0]
     mujoco.mj_kinematics(m, d)
     out = []
-    for geom, site in zip(FOOT_GEOMS, C.FOOT_SITES):
+    for geom, site in zip(FOOT_GEOMS, C.FOOT_SITES, strict=True):
         g = m.geom(geom).id
         if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE:
             low = d.geom_xpos[g][2] - m.geom_size[g][0]
@@ -311,7 +311,10 @@ class LocoEnv:
         reset = self.reset(k_reset, level=level)
         end = done | trunc
         sim_out = Sim.select(end, reset.sim, sim_state)
-        sel = lambda r_, c_: jax.lax.select(end, r_, c_)
+
+        def sel(r_, c_):
+            return jax.lax.select(end, r_, c_)
+
         info_out = jax.tree_util.tree_map(sel, reset.info, new_info)
         info_out["final_critic"] = critic
         info_out["rewards"] = rewards

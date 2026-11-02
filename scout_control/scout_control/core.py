@@ -11,6 +11,7 @@ import numpy as np
 
 STANDBY, WALK, ESTOP, STOPPING, KEEP = 0, 1, 2, 3, 255
 MODE_NAMES = {STANDBY: "STANDBY", WALK: "WALK", ESTOP: "ESTOP", STOPPING: "STOPPING"}
+DEFAULT_FALL_TILT = np.radians(45.0)  # rad
 
 
 # ------------------------------------------------------------------ IMU
@@ -62,7 +63,7 @@ class ModeMachine:
       ESTOP    nothing new (targets stay frozen downstream)
     """
 
-    def __init__(self, fall_tilt=np.radians(45.0)):
+    def __init__(self, fall_tilt=DEFAULT_FALL_TILT):
         self.mode = STANDBY
         self.detail = "startup"
         self.fall_tilt = fall_tilt

@@ -85,7 +85,7 @@ def rollout(
             jax.jit(jax.vmap(env.reset)),
             jax.jit(jax.vmap(env.step)),
             jax.jit(jax.vmap(env.sim.privileged)),
-            jax.jit(jax.vmap(lambda k, l, y: env.reset(k, level=l, yaw=y))),
+            jax.jit(jax.vmap(lambda k, lvl, y: env.reset(k, level=lvl, yaw=y))),
         )
     reset, step, priv, reset_at = fns
     act = (lambda o: jp.zeros((n, env.action_size))) if policy is None else policy
@@ -217,7 +217,10 @@ def summarize(m, labels, cmds):
     for label in dict.fromkeys(labels):  # keep first-seen order
         sel = labels == label
         alive = sel & ~m["fallen"]
-        g = lambda k: m[k][alive].mean() if alive.any() else np.nan
+
+        def g(k, alive=alive):
+            return m[k][alive].mean() if alive.any() else np.nan
+
         c = cmds[sel][0]
         const = np.all(cmds[sel] == c)
         axis = int(np.argmax(np.abs(c))) if const and np.any(c) else None
@@ -328,11 +331,11 @@ def eval_terrain(cfg, n_per, policy=None, title="loco"):
                 f"{r['slip']:6.3f} {r['sat']:5.1f} {r['vz']:6.3f} {r['rp']:7.3f} {r['qacc']:7.1f} "
                 f"{r['height'] * 1000:6.1f}"
             )
-        mean = lambda k: (
-            np.mean(v[np.isfinite(v)])
-            if np.isfinite(v := np.array([r[k] for r in rs])).any()
-            else np.nan
-        )
+
+        def mean(k, rs=rs):
+            v = np.array([r[k] for r in rs])
+            return np.mean(v[np.isfinite(v)]) if np.isfinite(v).any() else np.nan
+
         lines.append(
             f"  {'MEAN':>5s} {mean('fall'):5.1f} {mean('edge'):5.1f} {mean('prog'):5.2f} "
             f"{mean('track'):6.2f} {mean('slip'):6.3f} {mean('sat'):5.1f} {mean('vz'):6.3f} "

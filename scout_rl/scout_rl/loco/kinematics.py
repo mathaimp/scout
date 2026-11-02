@@ -38,7 +38,7 @@ class LegGeometry(NamedTuple):
 
 def geometry_from_model(m: mujoco.MjModel) -> LegGeometry:
     hip, p1, a, b = [], [], [], []
-    for leg, site in zip(LEG_PREFIXES, C.FOOT_SITES):
+    for leg, site in zip(LEG_PREFIXES, C.FOOT_SITES, strict=True):
         hip_id = m.body(f"{leg}_hip").id
         up_id = m.body(f"{leg}_upper_leg").id
         lo_id = m.body(f"{leg}_lower_leg").id

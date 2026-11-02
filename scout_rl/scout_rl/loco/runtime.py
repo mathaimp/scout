@@ -27,6 +27,10 @@ from scout_rl.loco.config import LocoConfig, gait_from_ckpt
 from scout_rl.loco.controller import Controller
 
 
+def f32(x):
+    return jp.asarray(x, jp.float32)
+
+
 class Runtime:
     def __init__(
         self, ckpt: str | None = None, cfg: LocoConfig | None = None, params=None, norm=None
@@ -66,7 +70,6 @@ class Runtime:
 
     def reset(self, gyro, grav, yaw, phi=0.0):
         """Start (or restart) from standing still, latching the heading on `yaw`."""
-        f32 = lambda x: jp.asarray(x, jp.float32)
         self.state = self._init(f32(gyro), f32(grav), f32(yaw), f32(phi))
         # observe() needs last period's command output; at reset it is the
         # standing state, and the first tick skips it anyway (fresh=True)
@@ -84,7 +87,6 @@ class Runtime:
     def step(self, gyro, grav, yaw, cmd, hold: bool = True) -> np.ndarray:
         """One 50 Hz control period -> (n_sub, 12) joint targets."""
         assert self.state is not None, "call reset() first"
-        f32 = lambda x: jp.asarray(x, jp.float32)
         if hold and self._hold is False:  # hold switched on: latch the current heading
             self.state = {**self.state, "heading": f32(yaw)}
         self._hold = bool(hold)

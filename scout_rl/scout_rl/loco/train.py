@@ -172,7 +172,10 @@ def load_init(path, params, norm):
                 f"--init {path}: {what} do not match this code's networks, e.g. "
                 + ", ".join(f"{k} {shapes_old.get(k)} vs {shapes_new.get(k)}" for k in diff[:3])
             )
-    cast = lambda new, old: jax.tree_util.tree_map(lambda x, y: jp.asarray(y, x.dtype), new, old)
+
+    def cast(new, old):
+        return jax.tree_util.tree_map(lambda x, y: jp.asarray(y, x.dtype), new, old)
+
     return cast(params, p_init), cast(norm, n_init), meta
 
 

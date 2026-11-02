@@ -19,7 +19,7 @@ import numpy as np
 def mlp_init(rng, sizes, out_scale=1.0):
     params = []
     keys = jax.random.split(rng, len(sizes) - 1)
-    for i, (k, n_in, n_out) in enumerate(zip(keys, sizes[:-1], sizes[1:])):
+    for i, (k, n_in, n_out) in enumerate(zip(keys, sizes[:-1], sizes[1:], strict=True)):
         last = i == len(sizes) - 2
         gain = out_scale if last else jp.sqrt(2.0)
         w = jax.nn.initializers.orthogonal(gain)(k, (n_in, n_out))

@@ -19,11 +19,11 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
+from scout_rl.loco.config import CommandConfig
+from scout_rl.loco.joystick import SCALES, stick_command
 from sensor_msgs.msg import Joy
 
 from scout_msgs.msg import LocoMode
-from scout_rl.loco.config import CommandConfig
-from scout_rl.loco.joystick import SCALES, stick_command
 
 
 class TeleopNode(Node):
@@ -104,7 +104,10 @@ class TeleopNode(Node):
         if self.joy is None or self.now() - self.t_joy > self.p["joy_timeout"]:
             return
         ax = self.joy.axes
-        get = lambda i: float(ax[i]) if i < len(ax) else 0.0
+
+        def get(i):
+            return float(ax[i]) if i < len(ax) else 0.0
+
         if self.button(self.joy, "btn_b"):
             cmd = np.zeros(3)
         else:  # joy: up/left = +1; stick_command expects GLFW signs (up/left = -1)

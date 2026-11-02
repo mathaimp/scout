@@ -13,3 +13,7 @@ ignore = ["E501"]
 [lint.per-file-ignores]
 # these set env vars / init warp before importing jax, on purpose
 "scout_rl/scout_rl/**/*.py" = ["E402"]
+
+[lint.flake8-bugbear]
+# frozen dataclasses: a shared default instance is safe
+extend-immutable-calls = ["scout_rl.sim.config.TerrainConfig"]

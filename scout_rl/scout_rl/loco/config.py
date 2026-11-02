@@ -186,7 +186,7 @@ def gait_from_ckpt(cfg: LocoConfig, ckpt: str) -> LocoConfig:
     changes in this file must not silently change older policies."""
     path = os.path.join(os.path.dirname(os.path.abspath(ckpt)), "config.json")
     if not os.path.isfile(path):
-        warnings.warn(f"{path} missing: running {ckpt} with the legacy gait defaults")
+        warnings.warn(f"{path} missing: running {ckpt} with the legacy gait defaults", stacklevel=2)
         saved = {}
     else:
         with open(path) as f:

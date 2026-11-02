@@ -123,7 +123,9 @@ def check_joystick():
 
     c = CommandConfig()
     lim = (c.vx_range, c.vy_range, c.wz_range)
-    cmd = lambda lx, ly, rx, s=1.0: js.stick_command(lx, ly, rx, s, *lim)
+
+    def cmd(lx, ly, rx, s=1.0):
+        return js.stick_command(lx, ly, rx, s, *lim)
 
     # centered / inside the deadzone -> exactly zero (heading hold must see "not steering")
     assert np.all(cmd(0.0, 0.0, 0.0) == 0.0) and np.all(cmd(0.08, -0.08, 0.1) == 0.0)
@@ -256,9 +258,10 @@ def gpu_available() -> bool:
 
 
 def check_env():
+    from dataclasses import replace
+
     from scout_rl.loco.config import LocoConfig
     from scout_rl.loco.env import LocoEnv
-    from dataclasses import replace
 
     cfg = LocoConfig()
     cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
@@ -291,6 +294,7 @@ def check_terrain_env():
     # the real terrain nothing spawns buried and spawns stay inside their
     # tiles, (3) floor-friction randomization reaches the heightfield
     from dataclasses import replace
+
     from scout_rl.loco.config import LocoConfig
     from scout_rl.loco.env import LocoEnv
     from scout_rl.sim.config import TerrainConfig
@@ -368,6 +372,7 @@ def check_curriculum():
     # auto-reset spawns an env on its new level, (3) the critic's ground scan
     # matches the terrain lookup
     from dataclasses import replace
+
     from scout_rl.loco.config import LocoConfig
     from scout_rl.loco.env import LocoEnv
     from scout_rl.sim.config import TerrainConfig
@@ -527,6 +532,7 @@ def check_step_height():
     # step-height authority: action -1 / 0 / +1 -> apex (1 - dh_frac) / 1 / (1 + dh_up) x h0;
     # the legacy gait (older policies) keeps +-dh_frac
     from dataclasses import replace
+
     from scout_rl.loco.config import LEGACY_GAIT, LocoConfig
     from scout_rl.loco.controller import ACTION_SIZE, Controller
 
@@ -542,7 +548,11 @@ def check_step_height():
             ctrl.init_state(jp.zeros(3), jp.array([0.0, 0.0, -1.0]), 0.0), act_level=jp.asarray(1.0)
         )
         z0 = float(np.asarray(ctrl.feet0)[:, 2].max())
-        fn = jax.jit(lambda st, a: ctrl.targets(st, a, jp.zeros(3), jp.asarray(1.0))[0])
+
+        @jax.jit
+        def fn(st, a, ctrl=ctrl):
+            return ctrl.targets(st, a, jp.zeros(3), jp.asarray(1.0))[0]
+
         for a_h, want in ((-1.0, 1 - g.dh_frac), (0.0, 1.0), (1.0, 1 + g.dh_up)):
             a = jp.zeros(ACTION_SIZE).at[1].set(a_h)
             apex = (
@@ -607,6 +617,7 @@ def check_gait_from_ckpt():
     import tempfile
     import warnings
     from dataclasses import asdict, replace
+
     from scout_rl.loco.config import LEGACY_GAIT, LocoConfig, gait_from_ckpt
 
     base = LocoConfig()

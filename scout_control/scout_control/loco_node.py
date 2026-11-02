@@ -22,12 +22,12 @@ import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from scout_rl.loco.runtime import Runtime
 from sensor_msgs.msg import Imu
 
-from scout_msgs.msg import JointTargets, LocoMode
 from scout_control.core import KEEP, MODE_NAMES, STANDBY, STOPPING, WALK, ModeMachine, imu_to_robot
+from scout_msgs.msg import JointTargets, LocoMode
 from scout_rl import constants as C
-from scout_rl.loco.runtime import Runtime
 
 
 class LocoNode(Node):
@@ -41,7 +41,7 @@ class LocoNode(Node):
         try:
             ckpt = C.resolve_ckpt(self.get_parameter("ckpt").value)
         except FileNotFoundError as e:
-            raise SystemExit(f"loco_node: {e}")
+            raise SystemExit(f"loco_node: {e}") from e
         self.heading_hold = bool(self.get_parameter("heading_hold").value)
         self.cmd_timeout = float(self.get_parameter("cmd_timeout").value)
         self.imu_timeout = float(self.get_parameter("imu_timeout").value)

@@ -106,13 +106,11 @@ class DomainConfig:
     """
 
     # contact
-    # sliding mu (floor has priority). loco_v5 trained on 0.4-1.5 (+ the foot
-    # contact range below and 0.5 m/s pushes): it narrowly failed the v2
-    # on-par bar and barely helped soft+grippy feet -> v2 values kept
-    # (docs/06_stress.md)
+    # sliding mu (floor has priority). A wider range (with the foot contact range
+    # below and stronger pushes) did not help enough to adopt (docs/06_stress.md)
     floor_friction_range: tuple = (0.4, 1.2)
     # foot contact stiffness multiplier, sampled log-uniform (soft rubber ..
-    # hard plastic); v5 used (0.5, 2.0); (1, 1) = authored feet only
+    # hard plastic); (0.5, 2.0) was tried; (1, 1) = authored feet only
     foot_contact_scale_range: tuple = (1.0, 1.0)
 
     # body (nominal masses kept — only perturbed around them)
@@ -153,7 +151,7 @@ class DomainConfig:
 
     # external pushes (base velocity kicks, legged_gym style)
     push_interval_s: float = 4.0  # mean time between pushes
-    push_vel_range: float = 0.3  # m/s, max xy kick (v5 tried 0.5: no measurable gain)
+    push_vel_range: float = 0.3  # m/s, max xy kick (0.5 gave no measurable gain)
 
 
 @dataclass(frozen=True)
@@ -183,7 +181,6 @@ class TerrainConfig:
     naconmax_per_env: int = 32  # contacts per env on terrain (16 overflowed on rough ground)
     # constraint rows per env on terrain: up to 4 contacts per foot-heightfield pair,
     # x 2 blocks on a seam, x 4 pyramid rows = 128, + 12 joint friction + 12 limits
-    # (96 overflowed on the server: "increase njmax to 104")
     njmax: int = 160
     scan_spacing: float = 0.06  # m, 3 x 3 ground-height grid around each foot (critic only)
 

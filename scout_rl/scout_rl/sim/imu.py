@@ -78,7 +78,6 @@ def read(
     return gyro, gravity
 
 
-# ---------------------------------------------------------------- compass
 # Fused NDOF yaw error, state = [wander, accumulated jumps] (rad). The
 # absolute offset is irrelevant to the robot (heading hold latches on the
 # measured yaw); what matters is how the error moves while walking.

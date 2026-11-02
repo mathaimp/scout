@@ -39,7 +39,6 @@ from scout_rl.sim import imu as imu_fn
 DEG = np.pi / 180.0
 MS = 1e-3
 
-# ------------------------------------------------------------------ commands
 A_CMDS = [  # (label, [vx, vy, wz], heading hold)
     ("stand", [0.0, 0.0, 0.0], False),
     ("fwd .5 hdg", [0.5, 0.0, 0.0], True),
@@ -251,7 +250,6 @@ C_SCHEDULES = [
 ]
 
 
-# ------------------------------------------------------------------ build
 def group_config(g):
     cfg = LocoConfig()
     if "ramp" in g:  # joystick shaping is identical on the robot -> a pure config knob
@@ -341,7 +339,6 @@ def build_schedule(g, cfg, per):
     return labels, sched, np.array(hold)
 
 
-# ------------------------------------------------------------------ run
 def aggregate(rows, scen_names):
     """Per-scenario summary over its commands."""
     out = []

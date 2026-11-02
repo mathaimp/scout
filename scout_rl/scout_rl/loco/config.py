@@ -16,11 +16,8 @@ class GaitConfig:
     v + w x r per foot); swing is a C1 quintic in xy and a C2 bump in z.
     """
 
-    # walking trot: duty 0.6 overlaps diagonal pairs (brief 4-foot
-    # support). Sweep (nominal robot, 76 ms delay, zero residuals) at
-    # 0.5 m/s: duty 0.5 / 2.5 Hz / 4 cm -> roll-pitch rate 1.8 rad/s,
-    # 21% airborne, slip 0.28 m/s; duty 0.6 / 1.8-2.15 Hz / 3-4 cm ->
-    # 0.4-0.8 rad/s, ~1% airborne, slip ~0.1 m/s, tracking 1.1.
+    # walking trot: duty 0.6 overlaps diagonal pairs (brief 4-foot support), which
+    # keeps the feet on the ground and cuts roll-pitch rate and slip (docs/05_phase2_loco.md).
     # cadence rises with speed so stride length stays within reach of
     # weak servos on low friction: f = f0 + f_gain * speed (+ policy df)
     f0: float = 1.8  # Hz at zero speed
@@ -31,8 +28,8 @@ class GaitConfig:
     h0: float = 0.035  # m, nominal swing apex
     dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
     # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays
-    # 3.5 cm: a 4 cm nominal made the bare generator sway / bounce / slip
-    # 7-10 % more on flat ground (2026-10-14)
+    # 3.5 cm: a taller nominal step makes the bare generator sway, bounce and slip
+    # more on flat ground
     dh_up: float = 1.0
     res_scale: tuple = (0.03, 0.03, 0.02)  # m, per-foot xyz residual authority
     stand_res_frac: float = 0.2  # fraction of res_scale at zero command (+-6 / 6 / 4 mm)
@@ -51,9 +48,8 @@ class CommandConfig:
     resample_s: tuple = (4.0, 10.0)  # random interval between resamples
     p_zero: float = 0.1  # stand still
     p_straight: float = 0.2  # pure forward/backward (vy = wz = 0)
-    # heading hold (loco/heading.py) on the BNO055 compass yaw. 30% kept:
-    # v1 already tracked perfectly in this mode, and its small slow wz is
-    # covered by free-mode wz commands too.
+    # heading hold (loco/heading.py) on the BNO055 compass yaw; its small slow wz is
+    # also covered by free-mode wz commands, so it needs only a modest share.
     p_heading: float = 0.3
     heading_kp: float = 1.0  # rad/s per rad of heading error
     heading_wz_max: float = 0.3  # rad/s, correction cap (gentle, never sharp)
@@ -61,10 +57,9 @@ class CommandConfig:
     heading_jump: float = 0.1  # rad, one-step compass jump -> re-latch
     heading_offset: float = 0.2  # rad, initial error after latching (disturbance)
     # rate limits on the command the gait/policy see (joystick shaping,
-    # identical on the robot). loco_v2's training values. 0.5 / 1.0 was the
-    # default from 71e515e (less stop-go / twitchy-stick wobble when v2 was
-    # evaluated with it, docs/06_stress.md); loco_v6_16k trained with it,
-    # reverted so training stays at v2 conditions (stress group C_ramp0.5)
+    # identical on the robot). Slower ramps (0.5 / 1.0) reduce stop-go and
+    # twitchy-stick wobble but are a deploy-time choice: training stays at these
+    # values (docs/06_stress.md, stress group C_ramp0.5)
     ramp_v: float = 1.0  # m/s^2
     ramp_wz: float = 2.0  # rad/s^2
 
@@ -73,7 +68,7 @@ class CommandConfig:
 DEFAULT_REWARDS = {
     "track_lin": 1.5,
     "track_ang": 0.8,
-    "lin_vel_z": -20.0,  # was -2: worth ~0.002/s at the 0.03 m/s trot dip, so bounce varied 0.029-0.036 by run
+    "lin_vel_z": -20.0,  # strong enough to matter at the 0.03 m/s trot dip
     "ang_vel_xy": -0.05,
     "orientation": -5.0,
     "base_height": -50.0,
@@ -142,18 +137,16 @@ class PPOConfig:
     lam: float = 0.95
     clip: float = 0.2
     value_coef: float = 1.0
-    entropy_coef: float = 0.002  # 0.005 let std drift up after the v1 plateau
+    entropy_coef: float = 0.002  # higher lets std drift up after the reward plateaus
     # pulls action means back inside +-bound_soft: past the env's +-1 clip the
     # return no longer depends on the action, so nothing else does (rl_games'
-    # bounds loss; v10 held its standing residuals at ~1.2-1.3)
+    # bounds loss)
     bound_coef: float = 0.01
-    bound_soft: float = (
-        0.9  # inside the +-1 clip (1.1 let v11 park its standing residuals at ~1.1-1.3)
-    )
+    bound_soft: float = 0.9  # inside the +-1 clip, so standing residuals cannot park past it
     est_coef: float = 1.0  # estimator supervised loss weight
     lr: float = 1e-3
-    # starting lr with --init: a trained policy's std is small (v7: 0.13), so 1e-3
-    # moved it several std in one update (KL 45 in the first iteration from v7)
+    # starting lr with --init: a trained policy's std is small, so 1e-3
+    # moves it several std in one update
     init_lr: float = 1e-4
     desired_kl: float = 0.01  # adaptive lr (rsl_rl schedule)
     lr_min: float = 1e-5

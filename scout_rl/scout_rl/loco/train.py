@@ -230,7 +230,6 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
     info["step"] = jax.random.randint(k_e, (n,), 0, cfg.episode_steps, jp.int32)
     state = state._replace(info=info)
 
-    # ------------------------------------------------------------ rollout
     def rollout(params, norm, state, rng):
         def one(carry, _):
             state, rng = carry
@@ -261,7 +260,6 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
         (state, rng), batch = jax.lax.scan(one, (state, rng), None, length=T)
         return state, rng, batch
 
-    # ------------------------------------------------------------ gae
     def gae(params, norm, batch, last_critic):
         v = batch["value"]
         v_last = nets.critic_forward(params, norm, last_critic)
@@ -283,7 +281,6 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
         adv = adv[::-1]
         return adv, adv + v
 
-    # ------------------------------------------------------------ update
     def loss_fn(params, norm, mb):
         mean, est = nets.actor_forward(params, norm, mb["actor"])
         log_std = jp.maximum(params["log_std"], jp.log(0.05))
@@ -397,7 +394,6 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             m[f"rew/{k_}"] = jp.mean(v) * w[k_] * (1.0 if k_ == "termination" else env.dt)
         return params, opt_state, norm, state, rng, m
 
-    # ------------------------------------------------------------ loop
     iters = max(ppo.total_steps // (T * n), 1)
     print(f"run {ppo.name} (logs {logdir}, checkpoints {ckpt_dir})", flush=True)
     print(

@@ -78,7 +78,6 @@ class Sim:
         njmax = cfg.terrain.njmax if self.terrain else cfg.njmax
         self._data_template = mjx.make_data(m, impl="warp", naconmax=nacon * n_envs, njmax=njmax)
 
-        # ids / addresses
         # the plane's "floor", or the terrain's heightfield blocks "floor_<i>"
         self.floor_geom_ids = jp.array(
             [
@@ -127,7 +126,6 @@ class Sim:
         self._max_imu_delay = cfg.max_imu_delay_steps
         self._push_prob = cfg.control_dt / cfg.domain.push_interval_s if cfg.pushes else 0.0
 
-    # ------------------------------------------------------------------
     def ground(self, x, y):
         """Ground height under (x, y): 0 on the plane, the terrain surface otherwise."""
         if self.terrain is None:
@@ -213,7 +211,6 @@ class Sim:
             step=jp.zeros((), jp.int32),
         )
 
-    # ------------------------------------------------------------------
     def model_for(self, domain: dict) -> mjx.Model:
         if not self.cfg.randomize:
             return self.mjx_model
@@ -270,7 +267,7 @@ class Sim:
         def substep(carry, target):
             data, buf, imu_buf, grav_filt, delay, tau_prev = carry
             # voltage sag: this step's stall torque from the bus voltage under
-            # the previous step's load (identical to before when sag = 0)
+            # the previous step's load (no effect when sag = 0)
             stall_now = cfg.servo.stall_torque_at(
                 servo_fn.sagged_voltage(
                     domain["voltage"],
@@ -323,7 +320,6 @@ class Sim:
             step=state.step + 1,
         )
 
-    # ------------------------------------------------------------------
     def measure_imu(self, state: SimState, rng: jax.Array):
         """(gyro, gravity) exactly as the robot's BNO055 would report them."""
         d = state.domain

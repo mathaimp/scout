@@ -42,7 +42,6 @@ class Controller:
         self.dt = cfg.sim.control_dt
         self.dt_phys = cfg.sim.physics_dt
 
-    # -------------------------------------------------------------- state
     def init_state(self, gyro, grav, yaw, phi=0.0, heading=None):
         """Standing still at the stand pose; history full of the first reading."""
         zeros_a = jp.zeros(ACTION_SIZE)
@@ -60,7 +59,6 @@ class Controller:
             "hist": jp.tile(now, (self.cfg.history, 1)),
         }
 
-    # -------------------------------------------------------------- obs
     def actor_obs(self, gyro, grav, cmd_s, phi, f, last_action, q_target):
         g = self.cfg.gait
         clock = jp.array([jp.sin(2 * jp.pi * phi), jp.cos(2 * jp.pi * phi)])
@@ -74,7 +72,6 @@ class Controller:
         )
         return now, jp.concatenate([hist[1:], now[None]], axis=0)
 
-    # -------------------------------------------------------------- command
     def command(self, state, action, cmd, hold, yaw_meas):
         """One control period: -> (targets (n_sub, 12), updated state keys + "f").
 
@@ -131,7 +128,6 @@ class Controller:
         h = g.h0 * (1.0 + jp.where(a_h > 0, g.dh_up, g.dh_frac) * a_h) * lvls
         # residual authority shrinks with gait activation: at zero command the
         # feet may only trim the stance (sag, calibration), not re-pose it
-        # (mesh-foot runs v8-v11 parked their standing residuals at the limits)
         res_frac = g.stand_res_frac + (1.0 - g.stand_res_frac) * lvls
         res = acts[:, 2:].reshape(-1, 4, 3) * self.res_scale * res_frac[:, None, None]
 

@@ -14,7 +14,6 @@ MODE_NAMES = {STANDBY: "STANDBY", WALK: "WALK", ESTOP: "ESTOP", STOPPING: "STOPP
 DEFAULT_FALL_TILT = np.radians(45.0)  # rad
 
 
-# ------------------------------------------------------------------ IMU
 def quat_to_rot(x, y, z, w) -> np.ndarray:
     """Rotation matrix (body -> world) of a unit quaternion (ROS x, y, z, w order)."""
     return np.array(
@@ -47,7 +46,6 @@ def tilt(grav) -> float:
     return float(np.arccos(np.clip(-grav[2], -1.0, 1.0)))
 
 
-# ------------------------------------------------------------------ modes
 @dataclass
 class Status:
     mode: int
@@ -102,7 +100,6 @@ class ModeMachine:
         self.mode, self.detail = mode, detail
 
 
-# ------------------------------------------------------------------ playback
 class ChunkPlayer:
     """Plays JointTargets chunks out at an arbitrary rate.
 

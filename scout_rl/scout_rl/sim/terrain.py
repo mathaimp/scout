@@ -92,7 +92,6 @@ class Terrain:
         gy, gx = np.gradient(u, self.cfg.res)
         return u / np.percentile(np.hypot(gx, gy), 95)
 
-    # -------------------------------------------------------------- lookup
     def ground(self, px, py, xp=np):
         """Ground height under (px, py), any broadcastable shape (xp = numpy or jax.numpy)."""
         H = xp.asarray(self.H)
@@ -107,7 +106,6 @@ class Terrain:
         lower = h00 + uu * (h10 - h00) + vv * (h11 - h10)  # triangle (0,0) (1,1) (1,0)
         return xp.where(vv >= uu, upper, lower)
 
-    # -------------------------------------------------------------- model
     def build_model(self, scene_xml: str = C.SCENE_XML) -> mujoco.MjModel:
         """The scene with its plane floor replaced by this terrain: block
         heightfield geoms "floor_0", "floor_1", ... that keep every contact

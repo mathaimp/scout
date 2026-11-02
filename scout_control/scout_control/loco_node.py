@@ -80,7 +80,6 @@ class LocoNode(Node):
             f"ready: {1 / self.rt.dt:.0f} Hz, mode STANDBY (request WALK on /loco/mode_request)"
         )
 
-    # ------------------------------------------------------------ inputs
     def now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
@@ -102,7 +101,6 @@ class LocoNode(Node):
     def imu_ok(self) -> bool:
         return self.t_imu is not None and self.now() - self.t_imu < self.imu_timeout
 
-    # ------------------------------------------------------------ loop
     def tick(self):
         t = self.now()
         st = self.rt.state

@@ -14,7 +14,7 @@ so any controller (policy or bare generator) is measured identically:
   vz       RMS vertical base velocity (m/s)   -- bounce
   slip     mean stance-foot speed (m/s)
 and, for standing, the body height and the fraction of time each foot is in
-contact (a lifted foot = the tripod stance that rejected v8-v11).
+contact (a lifted foot = a three-legged "tripod" stance).
 
 --terrain spawns the robots on each difficulty level of a held-out terrain
 map (seed EVAL_TERRAIN_SEED, never used for training), facing along their row
@@ -288,7 +288,6 @@ def print_rows(title, rows, h_nom=None):
     return text
 
 
-# ------------------------------------------------------------------ loco
 def eval_loco(cfg, n_per, policy=None, title="loco"):
     """-> (rows, printed table text)."""
     from scout_rl.loco.env import LocoEnv

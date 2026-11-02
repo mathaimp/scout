@@ -15,7 +15,6 @@ import jax.numpy as jp
 import numpy as np
 
 
-# ------------------------------------------------------------------ MLP
 def mlp_init(rng, sizes, out_scale=1.0):
     params = []
     keys = jax.random.split(rng, len(sizes) - 1)
@@ -33,7 +32,6 @@ def mlp_apply(params, x):
     return x @ params[-1]["w"] + params[-1]["b"]
 
 
-# ------------------------------------------------------------------ normalizer
 def norm_init(size):
     return {"mean": jp.zeros(size), "var": jp.ones(size), "count": jp.array(1e-4)}
 
@@ -53,7 +51,6 @@ def norm_apply(stats, x, clip=5.0):
     return jp.clip((x - stats["mean"]) / jp.sqrt(stats["var"] + 1e-8), -clip, clip)
 
 
-# ------------------------------------------------------------------ model
 def init_params(rng, obs_size, critic_size, action_size, est_size, ppo):
     k = jax.random.split(rng, 3)
     return {
@@ -76,7 +73,6 @@ def critic_forward(params, norm, critic_obs):
     return mlp_apply(params["critic"], norm_apply(norm["critic"], critic_obs))[..., 0]
 
 
-# ------------------------------------------------------------------ checkpoints
 def _flatten(tree, prefix=""):
     out = {}
     if isinstance(tree, dict):

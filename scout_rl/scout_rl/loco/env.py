@@ -91,7 +91,6 @@ class LocoEnv:
         self.curriculum = self.terrain and cfg.curriculum.enabled
         self.n_levels = cfg.sim.terrain.levels if self.terrain else 1
 
-    # -------------------------------------------------------------- commands
     def _sample_command(self, rng):
         c = self.cfg.cmd
         k = jax.random.split(rng, 6)
@@ -119,7 +118,6 @@ class LocoEnv:
         steps = jax.random.uniform(k[5], minval=c.resample_s[0], maxval=c.resample_s[1]) / self.dt
         return cmd, mode, offset, steps.astype(jp.int32)
 
-    # -------------------------------------------------------------- obs
     def _critic_obs(self, actor_now, priv, info):
         d = priv["domain"]
         cfg = self.cfg.sim
@@ -179,7 +177,6 @@ class LocoEnv:
             ]
         )
 
-    # -------------------------------------------------------------- reset
     def reset(self, rng, level=None, yaw=None):
         """level / yaw: terrain spawn tile level and heading (Sim.reset). With
         the curriculum, level None = a starting level (0..init_max_level) and
@@ -231,7 +228,6 @@ class LocoEnv:
         z = jp.zeros(())
         return LocoState(sim_state, obs, z, jp.zeros((), bool), jp.zeros((), bool), info)
 
-    # -------------------------------------------------------------- step
     def step(self, state: LocoState, action: jax.Array) -> LocoState:
         cfg, info = self.cfg, state.info
         rng, k_sim, k_imu, k_cmd, k_reset, k_yaw = jax.random.split(info["rng"], 6)
@@ -332,7 +328,6 @@ class LocoEnv:
         random = jax.random.randint(jax.random.fold_in(rng, 8), (), 0, self.n_levels)
         return jp.where(nxt >= self.n_levels, random, jp.maximum(nxt, 0))
 
-    # -------------------------------------------------------------- rewards
     def _rewards(self, priv, sim_state, cmd_s, a, raw, info, done):
         """a: the clipped action the robot executed; raw: the policy output."""
         cfg = self.cfg
@@ -352,15 +347,14 @@ class LocoEnv:
             "action_rate": jp.sum(jp.square(a - info["last_action"])),
             "action_acc": jp.sum(jp.square(a - 2 * info["last_action"] + info["prev_action"])),
             # on the raw output: beyond the +-1 clip the robot no longer changes,
-            # so a clipped penalty went flat there too (v10 parked its standing
-            # residuals past the clip)
+            # so a clipped penalty would go flat there too
             "residual": jp.sum(jp.square(raw[2:])),
             "feet_slip": jp.sum(contact * jp.linalg.norm(priv["foot_vel"][:, :2], axis=-1)),
             "joint_limits": jp.sum(jp.clip(self.soft_lo - q, 0.0) + jp.clip(q - self.soft_hi, 0.0)),
             "stand_still": jp.sum(jp.abs(priv["joint_vel"])) * ~moving,
-            # standing: all four feet down, at the nominal height (mesh-foot runs
-            # v8/v9 learned a still three-legged stance 10-13 mm too tall —
-            # neither was penalised; it rocks with calibration offsets)
+            # standing: all four feet down, at the nominal height; otherwise a still
+            # three-legged or too-tall stance goes unpenalised, and it rocks with
+            # calibration offsets
             "stand_contact": jp.sum(1.0 - contact) * ~moving,
             "stand_height": jp.abs(priv["base_height"] - self.h_nom) * ~moving,
             "termination": done.astype(jp.float32),

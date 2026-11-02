@@ -41,7 +41,6 @@ SKIP = 150  # control steps (3 s) before recording
 FEET = "FL FR BL BR"
 
 
-# ------------------------------------------------------------------ shared
 class Nominal:
     """n envs in the nominal sim with jitted reset / step / privileged."""
 
@@ -109,7 +108,6 @@ def policy(path, n, action_size):
     return (lambda o: jp.zeros((n, action_size))) if path is None else load_actor(path)
 
 
-# ------------------------------------------------------------------ commands
 def cmd_stand(targets):
     """Zero command: body height, fraction of time each foot is in contact
     (a lifted foot = tripod), roll/pitch sway (rad/s)."""

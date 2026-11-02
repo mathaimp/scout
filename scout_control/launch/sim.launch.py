@@ -28,25 +28,55 @@ def generate_launch_description():
     lidar = LaunchConfiguration("lidar")
     sim = {"use_sim_time": True}
     cpu_jax = {"JAX_PLATFORMS": "cpu"}
-    return LaunchDescription([
-        DeclareLaunchArgument("ckpt", default_value="",
-                              description="policy checkpoint (.npz): absolute or relative to scout_rl/; "
-                                          "empty = scout_rl's default policy"),
-        DeclareLaunchArgument("gui", default_value="true"),
-        DeclareLaunchArgument("joy", default_value="true", description="start joy + teleop"),
-        DeclareLaunchArgument("camera", default_value="false", description="add the RealSense D455"),
-        DeclareLaunchArgument("lidar", default_value="false", description="add the Livox Mid-360"),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                PathJoinSubstitution([FindPackageShare("scout_gazebo"), "launch", "gazebo.launch.py"])),
-            launch_arguments={"gui": gui, "camera": camera, "lidar": lidar}.items(),
-        ),
-        # the policy runs on CPU, as on the robot (and JAX would otherwise
-        # preallocate most of the GPU that Gazebo renders with)
-        Node(package="scout_control", executable="loco_node", output="screen",
-             parameters=[sim, {"ckpt": ckpt}], additional_env=cpu_jax),
-        Node(package="scout_control", executable="gazebo_streamer", output="screen", parameters=[sim]),
-        Node(package="joy", executable="joy_node", condition=IfCondition(joy), parameters=[sim]),
-        Node(package="scout_teleop", executable="teleop_node", output="screen",
-             condition=IfCondition(joy), parameters=[sim], additional_env=cpu_jax),
-    ])
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument(
+                "ckpt",
+                default_value="",
+                description="policy checkpoint (.npz): absolute or relative to scout_rl/; "
+                "empty = scout_rl's default policy",
+            ),
+            DeclareLaunchArgument("gui", default_value="true"),
+            DeclareLaunchArgument("joy", default_value="true", description="start joy + teleop"),
+            DeclareLaunchArgument(
+                "camera", default_value="false", description="add the RealSense D455"
+            ),
+            DeclareLaunchArgument(
+                "lidar", default_value="false", description="add the Livox Mid-360"
+            ),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    PathJoinSubstitution(
+                        [FindPackageShare("scout_gazebo"), "launch", "gazebo.launch.py"]
+                    )
+                ),
+                launch_arguments={"gui": gui, "camera": camera, "lidar": lidar}.items(),
+            ),
+            # the policy runs on CPU, as on the robot (and JAX would otherwise
+            # preallocate most of the GPU that Gazebo renders with)
+            Node(
+                package="scout_control",
+                executable="loco_node",
+                output="screen",
+                parameters=[sim, {"ckpt": ckpt}],
+                additional_env=cpu_jax,
+            ),
+            Node(
+                package="scout_control",
+                executable="gazebo_streamer",
+                output="screen",
+                parameters=[sim],
+            ),
+            Node(
+                package="joy", executable="joy_node", condition=IfCondition(joy), parameters=[sim]
+            ),
+            Node(
+                package="scout_teleop",
+                executable="teleop_node",
+                output="screen",
+                condition=IfCondition(joy),
+                parameters=[sim],
+                additional_env=cpu_jax,
+            ),
+        ]
+    )

@@ -76,8 +76,9 @@ class LocoNode(Node):
         self.rt.reset(np.zeros(3), np.array([0.0, 0.0, -1.0]), 0.0)
         self.rt.step(np.zeros(3), np.array([0.0, 0.0, -1.0]), 0.0, np.zeros(3))
         self.create_timer(self.rt.dt, self.tick)
-        self.get_logger().info(f"ready: {1 / self.rt.dt:.0f} Hz, mode STANDBY "
-                               f"(request WALK on /loco/mode_request)")
+        self.get_logger().info(
+            f"ready: {1 / self.rt.dt:.0f} Hz, mode STANDBY (request WALK on /loco/mode_request)"
+        )
 
     # ------------------------------------------------------------ inputs
     def now(self) -> float:
@@ -105,8 +106,11 @@ class LocoNode(Node):
     def tick(self):
         t = self.now()
         st = self.rt.state
-        settled = st is not None and float(st["act_level"]) < 1e-3 and \
-            float(np.abs(np.asarray(st["cmd_s"])).max()) < 1e-3
+        settled = (
+            st is not None
+            and float(st["act_level"]) < 1e-3
+            and float(np.abs(np.asarray(st["cmd_s"])).max()) < 1e-3
+        )
         self.modes.update(self.imu_ok(), self.imu[1] if self.imu else None, settled)
         mode = self.modes.mode
 

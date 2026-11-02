@@ -32,7 +32,7 @@ class Controller:
         self.cfg = cfg
         g = cfg.gait
         self.geo = kin.geometry_from_model(mj_model)
-        self.q_stand = jp.array(mj_model.key_qpos[0, C.QPOS_JOINT_START:])
+        self.q_stand = jp.array(mj_model.key_qpos[0, C.QPOS_JOINT_START :])
         self.feet0 = kin.legs_fk(self.q_stand, self.geo)  # (4, 3) base frame
         self.r_xy = self.feet0[:, :2]
         self.offsets = jp.array(g.offsets)
@@ -48,10 +48,16 @@ class Controller:
         zeros_a = jp.zeros(ACTION_SIZE)
         now = self.actor_obs(gyro, grav, jp.zeros(3), phi, self.cfg.gait.f0, zeros_a, self.q_stand)
         return {
-            "cmd_s": jp.zeros(3), "heading": yaw if heading is None else heading, "yaw_meas": yaw,
-            "phi": jp.asarray(phi, jp.float32), "act_level": jp.zeros(()),
-            "act_filt": zeros_a, "last_action": zeros_a, "prev_action": zeros_a,
-            "q_target": self.q_stand, "hist": jp.tile(now, (self.cfg.history, 1)),
+            "cmd_s": jp.zeros(3),
+            "heading": yaw if heading is None else heading,
+            "yaw_meas": yaw,
+            "phi": jp.asarray(phi, jp.float32),
+            "act_level": jp.zeros(()),
+            "act_filt": zeros_a,
+            "last_action": zeros_a,
+            "prev_action": zeros_a,
+            "q_target": self.q_stand,
+            "hist": jp.tile(now, (self.cfg.history, 1)),
         }
 
     # -------------------------------------------------------------- obs
@@ -63,8 +69,9 @@ class Controller:
 
     def observe(self, hist, gyro, grav, out):
         """Append this period's reading to the history. `out` = command()'s result."""
-        now = self.actor_obs(gyro, grav, out["cmd_s"], out["phi"], out["f"],
-                             out["last_action"], out["q_target"])
+        now = self.actor_obs(
+            gyro, grav, out["cmd_s"], out["phi"], out["f"], out["last_action"], out["q_target"]
+        )
         return now, jp.concatenate([hist[1:], now[None]], axis=0)
 
     # -------------------------------------------------------------- command
@@ -80,8 +87,8 @@ class Controller:
 
         # command: heading hold on the compass yaw, then the rate limit
         wz_hold, heading = heading_fn.hold_step(
-            state["heading"], yaw_meas, state["yaw_meas"], cmd[2],
-            jp.linalg.norm(cmd[:2]), cfg.cmd)
+            state["heading"], yaw_meas, state["yaw_meas"], cmd[2], jp.linalg.norm(cmd[:2]), cfg.cmd
+        )
         cmd_eff = jp.where(hold, cmd.at[2].set(wz_hold), cmd)
         heading = jp.where(hold, heading, state["heading"])
         ramp = jp.array([cfg.cmd.ramp_v, cfg.cmd.ramp_v, cfg.cmd.ramp_wz]) * self.dt
@@ -90,14 +97,22 @@ class Controller:
         # gait activation: lift feet only when motion is commanded
         speed = jp.linalg.norm(cmd_s[:2]) + 0.15 * jp.abs(cmd_s[2])
         lvl_target = jp.clip(speed / g.act_on, 0.0, 1.0)
-        lvl = state["act_level"] + jp.clip(lvl_target - state["act_level"],
-                                           -g.act_rate * self.dt, g.act_rate * self.dt)
+        lvl = state["act_level"] + jp.clip(
+            lvl_target - state["act_level"], -g.act_rate * self.dt, g.act_rate * self.dt
+        )
 
         targets, phi, f = self.targets(state, act_new, cmd_s, lvl)
         return targets, {
-            "cmd_s": cmd_s, "heading": heading, "yaw_meas": yaw_meas, "phi": phi, "f": f,
-            "act_level": lvl, "act_filt": act_new, "last_action": a,
-            "prev_action": state["last_action"], "q_target": targets[-1],
+            "cmd_s": cmd_s,
+            "heading": heading,
+            "yaw_meas": yaw_meas,
+            "phi": phi,
+            "f": f,
+            "act_level": lvl,
+            "act_filt": act_new,
+            "last_action": a,
+            "prev_action": state["last_action"],
+            "q_target": targets[-1],
         }
 
     def targets(self, state, act_new, cmd_new, lvl_new):

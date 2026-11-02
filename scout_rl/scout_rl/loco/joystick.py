@@ -140,9 +140,11 @@ class GlfwBackend:
                     continue
                 a, b = st.axes, st.buttons
                 return name, PadState(
-                    a[g.GAMEPAD_AXIS_LEFT_X], a[g.GAMEPAD_AXIS_LEFT_Y],
+                    a[g.GAMEPAD_AXIS_LEFT_X],
+                    a[g.GAMEPAD_AXIS_LEFT_Y],
                     a[g.GAMEPAD_AXIS_RIGHT_X],
-                    bool(b[g.GAMEPAD_BUTTON_B]), bool(b[g.GAMEPAD_BUTTON_START]),
+                    bool(b[g.GAMEPAD_BUTTON_B]),
+                    bool(b[g.GAMEPAD_BUTTON_START]),
                     bool(b[g.GAMEPAD_BUTTON_LEFT_BUMPER]),
                     bool(b[g.GAMEPAD_BUTTON_RIGHT_BUMPER]),
                 )
@@ -150,7 +152,12 @@ class GlfwBackend:
             if len(axes) < 4 or len(btn) < 8:
                 continue  # not a gamepad-shaped device (mouse, keyboard, ...)
             return name + " (raw xpad order)", PadState(
-                axes[0], axes[1], axes[3] if len(axes) >= 5 else axes[2],
-                bool(btn[1]), bool(btn[7]), bool(btn[4]), bool(btn[5]),
+                axes[0],
+                axes[1],
+                axes[3] if len(axes) >= 5 else axes[2],
+                bool(btn[1]),
+                bool(btn[7]),
+                bool(btn[4]),
+                bool(btn[5]),
             )
         return None

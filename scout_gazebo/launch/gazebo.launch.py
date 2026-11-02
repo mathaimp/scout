@@ -45,9 +45,7 @@ def generate_launch_description():
         default_value=str(default_model_path),
         description="Absolute path to robot urdf file",
     )
-    default_world = os.path.join(
-        get_package_share_path("scout_gazebo"), "worlds", "empty.world"
-    )
+    default_world = os.path.join(get_package_share_path("scout_gazebo"), "worlds", "empty.world")
 
     world = LaunchConfiguration("world")
 
@@ -56,9 +54,16 @@ def generate_launch_description():
     )
 
     robot_description = ParameterValue(
-        Command(["xacro ", LaunchConfiguration("model"),
-                 " camera:=", LaunchConfiguration("camera"),
-                 " lidar:=", LaunchConfiguration("lidar")]),
+        Command(
+            [
+                "xacro ",
+                LaunchConfiguration("model"),
+                " camera:=",
+                LaunchConfiguration("camera"),
+                " lidar:=",
+                LaunchConfiguration("lidar"),
+            ]
+        ),
         value_type=str,
     )
 
@@ -79,9 +84,7 @@ def generate_launch_description():
 
     gzclient_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            PathJoinSubstitution(
-                [FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]
-            )
+            PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"])
         ),
         launch_arguments={"gz_args": "-g -v4 "}.items(),
         condition=IfCondition(LaunchConfiguration("gui")),
@@ -172,9 +175,7 @@ def generate_launch_description():
     # package:// meshes) through GZ_SIM_RESOURCE_PATH; without it the foot
     # collision meshes fail to load and the robot stands on its shin boxes
     # (the GUI sets its own path via gz_sim.launch.py, so visuals looked fine)
-    resource_path = AppendEnvironmentVariable(
-        "GZ_SIM_RESOURCE_PATH", str(package_path.parent)
-    )
+    resource_path = AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", str(package_path.parent))
     # the D455 mesh (package://realsense2_description), from the pixi env
     realsense_path = AppendEnvironmentVariable(
         "GZ_SIM_RESOURCE_PATH",

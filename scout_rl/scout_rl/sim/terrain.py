@@ -48,8 +48,18 @@ class Terrain:
             ramp += [d[r], d[r]]
         lo_y, hi_y = -T / 2 - cfg.blend / 2, (cfg.levels - 1) * T + T / 2 + cfg.blend / 2
         level_y = np.interp(y, [lo_y] + knots + [hi_y], [np.nan] + ramp + [np.nan])
-        inside_y = np.clip(np.minimum(y - (-T / 2 - cfg.blend), (cfg.levels - 0.5) * T + cfg.blend - y) / cfg.blend, 0, 1)
-        inside_x = np.clip(np.minimum(x - (-T / 2 - cfg.blend), (cfg.copies - 0.5) * T + cfg.blend - x) / cfg.blend, 0, 1)
+        inside_y = np.clip(
+            np.minimum(y - (-T / 2 - cfg.blend), (cfg.levels - 0.5) * T + cfg.blend - y)
+            / cfg.blend,
+            0,
+            1,
+        )
+        inside_x = np.clip(
+            np.minimum(x - (-T / 2 - cfg.blend), (cfg.copies - 0.5) * T + cfg.blend - x)
+            / cfg.blend,
+            0,
+            1,
+        )
         level_y = np.nan_to_num(level_y, nan=0.0)
         mask = inside_y[:, None] * inside_x[None, :]
 
@@ -57,12 +67,17 @@ class Terrain:
             return rng_[0] + (rng_[1] - rng_[0]) * dd
 
         rough = rng.uniform(0.0, 1.0, (ny, nx)) * lerp(cfg.rough_amp, level_y)[:, None]
-        und = self._undulation(rng, ny, nx) * np.tan(np.radians(lerp(cfg.slope_deg, level_y)))[:, None]
+        und = (
+            self._undulation(rng, ny, nx)
+            * np.tan(np.radians(lerp(cfg.slope_deg, level_y)))[:, None]
+        )
         self.x, self.y, self.H = x, y, (rough + und) * mask
 
         cx, cy = np.meshgrid(np.arange(cfg.copies) * T, np.arange(cfg.levels) * T)
-        self.tiles = {"centre": np.stack([cx.ravel(), cy.ravel()], -1),
-                      "level": np.repeat(np.arange(cfg.levels), cfg.copies)}
+        self.tiles = {
+            "centre": np.stack([cx.ravel(), cy.ravel()], -1),
+            "level": np.repeat(np.arange(cfg.levels), cfg.copies),
+        }
         self.tiles["ground"] = self.ground(self.tiles["centre"][:, 0], self.tiles["centre"][:, 1])
 
     def _undulation(self, rng, ny, nx):
@@ -101,21 +116,35 @@ class Terrain:
         its triangulation are exactly those of one big heightfield."""
         spec = mujoco.MjSpec.from_file(scene_xml)
         floor = spec.geom("floor")
-        contact = dict(friction=np.array(floor.friction), priority=floor.priority, contype=floor.contype,
-                       conaffinity=floor.conaffinity, solref=np.array(floor.solref),
-                       solimp=np.array(floor.solimp), margin=floor.margin)
+        contact = dict(
+            friction=np.array(floor.friction),
+            priority=floor.priority,
+            contype=floor.contype,
+            conaffinity=floor.conaffinity,
+            solref=np.array(floor.solref),
+            solimp=np.array(floor.solimp),
+            margin=floor.margin,
+        )
         material = floor.material
         spec.delete(floor)
 
         for i, (r0, r1, c0, c1) in enumerate(self.blocks()):
-            H = self.H[r0:r1 + 1, c0:c1 + 1]
+            H = self.H[r0 : r1 + 1, c0 : c1 + 1]
             lo, hi = float(H.min()), float(H.max())
             elev = max(hi - lo, 1e-3)
             rx, ry = (self.x[c1] - self.x[c0]) / 2, (self.y[r1] - self.y[r0]) / 2
-            hf = spec.add_hfield(name=f"terrain_{i}", nrow=H.shape[0], ncol=H.shape[1], size=[rx, ry, elev, 0.1])
+            hf = spec.add_hfield(
+                name=f"terrain_{i}", nrow=H.shape[0], ncol=H.shape[1], size=[rx, ry, elev, 0.1]
+            )
             hf.userdata = ((H - lo) / elev).ravel().tolist()
-            spec.worldbody.add_geom(name=f"floor_{i}", type=mujoco.mjtGeom.mjGEOM_HFIELD, hfieldname=f"terrain_{i}",
-                                    pos=[self.x[c0] + rx, self.y[r0] + ry, lo], material=material, **contact)
+            spec.worldbody.add_geom(
+                name=f"floor_{i}",
+                type=mujoco.mjtGeom.mjGEOM_HFIELD,
+                hfieldname=f"terrain_{i}",
+                pos=[self.x[c0] + rx, self.y[r0] + ry, lo],
+                material=material,
+                **contact,
+            )
         return spec.compile()
 
     def blocks(self):

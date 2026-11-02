@@ -57,11 +57,14 @@ EVAL_TERRAIN_SEED = 1000  # training maps use the training seed (0, 1, ...)
 
 
 def _yaw(q):
-    return jp.arctan2(2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]),
-                      1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2))
+    return jp.arctan2(
+        2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2)
+    )
 
 
-def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None, seed=0, level=None):
+def rollout(
+    env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None, seed=0, level=None
+):
     """Batched closed-loop rollout on a LocoEnv; per-env metric arrays.
 
     policy: actor-obs -> action, or None for the bare generator (zero action)
@@ -78,9 +81,12 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
     hold = jp.asarray(hold)
     fns = getattr(env, "_eval_fns", None)
     if fns is None:  # compile once per env, reuse across controllers
-        fns = env._eval_fns = (jax.jit(jax.vmap(env.reset)), jax.jit(jax.vmap(env.step)),
-                               jax.jit(jax.vmap(env.sim.privileged)),
-                               jax.jit(jax.vmap(lambda k, l, y: env.reset(k, level=l, yaw=y))))
+        fns = env._eval_fns = (
+            jax.jit(jax.vmap(env.reset)),
+            jax.jit(jax.vmap(env.step)),
+            jax.jit(jax.vmap(env.sim.privileged)),
+            jax.jit(jax.vmap(lambda k, l, y: env.reset(k, level=l, yaw=y))),
+        )
     reset, step, priv, reset_at = fns
     act = (lambda o: jp.zeros((n, env.action_size))) if policy is None else policy
     override = override or (lambda st: st)
@@ -112,16 +118,41 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
     # is measured along it from the start, frozen where an episode ended
     yaw0 = _yaw(st.sim.data.qpos[:, 3:7])
     c0 = jp.asarray(cmd_at(0), jp.float32)
-    c_world = jp.stack([jp.cos(yaw0) * c0[:, 0] - jp.sin(yaw0) * c0[:, 1],
-                        jp.sin(yaw0) * c0[:, 0] + jp.cos(yaw0) * c0[:, 1]], -1)
+    c_world = jp.stack(
+        [
+            jp.cos(yaw0) * c0[:, 0] - jp.sin(yaw0) * c0[:, 1],
+            jp.sin(yaw0) * c0[:, 0] + jp.cos(yaw0) * c0[:, 1],
+        ],
+        -1,
+    )
     xy0 = st.sim.data.qpos[:, :2]
     xy = xy0
-    stall = jax.vmap(lambda d: env.sim.cfg.servo.stall_torque_at(d["voltage"]) * d["joint_strength"])
+    stall = jax.vmap(
+        lambda d: env.sim.cfg.servo.stall_torque_at(d["voltage"]) * d["joint_strength"]
+    )
     fallen = jp.zeros(n, bool)
     edge = jp.zeros(n, bool)
     t_fall = jp.full(n, jp.nan)
-    keys = ("vx", "vy", "wz", "qacc", "rp", "vz", "slip", "err_lin", "err_wz",
-            "err_raw_lin", "err_raw_wz", "h", "c0", "c1", "c2", "c3", "sat", "cnt")
+    keys = (
+        "vx",
+        "vy",
+        "wz",
+        "qacc",
+        "rp",
+        "vz",
+        "slip",
+        "err_lin",
+        "err_wz",
+        "err_raw_lin",
+        "err_raw_wz",
+        "h",
+        "c0",
+        "c1",
+        "c2",
+        "c3",
+        "sat",
+        "cnt",
+    )
     acc = {k: jp.zeros(n) for k in keys}
     for t in range(steps - 1):  # stop before the episode's time-out reset
         prev = st
@@ -137,28 +168,38 @@ def rollout(env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None
             ok = (~(fallen | edge)).astype(jp.float32)
             v, w = p["base_linvel"], p["base_angvel"]
             contact = p["foot_contact"]
-            slip = jp.sum(contact * jp.linalg.norm(p["foot_vel"][..., :2], axis=-1), -1) / \
-                jp.maximum(jp.sum(contact, -1), 1.0)
+            slip = jp.sum(
+                contact * jp.linalg.norm(p["foot_vel"][..., :2], axis=-1), -1
+            ) / jp.maximum(jp.sum(contact, -1), 1.0)
             cmd_s = st.info["cmd_s"]  # the (ramped) command the env actually applied
             raw = st.info["cmd"]  # the stick command before ramping (responsiveness)
-            for k, val in (("vx", v[:, 0]), ("vy", v[:, 1]), ("wz", w[:, 2]),
-                           ("qacc", jp.mean(st.sim.qacc_sq, -1)),
-                           ("rp", jp.sum(jp.square(w[:, :2]), -1)), ("vz", jp.square(v[:, 2])),
-                           ("slip", slip),
-                           ("err_lin", jp.sum(jp.square(v[:, :2] - cmd_s[:, :2]), -1)),
-                           ("err_wz", jp.square(w[:, 2] - cmd_s[:, 2])),
-                           ("err_raw_lin", jp.sum(jp.square(v[:, :2] - raw[:, :2]), -1)),
-                           ("err_raw_wz", jp.square(w[:, 2] - raw[:, 2])), ("h", p["base_height"]),
-                           ("c0", contact[:, 0]), ("c1", contact[:, 1]), ("c2", contact[:, 2]),
-                           ("c3", contact[:, 3]),
-                           ("sat", jp.mean(jp.abs(p["torque"]) >= 0.99 * stall(p["domain"]), -1)),
-                           ("cnt", jp.ones(n))):
+            for k, val in (
+                ("vx", v[:, 0]),
+                ("vy", v[:, 1]),
+                ("wz", w[:, 2]),
+                ("qacc", jp.mean(st.sim.qacc_sq, -1)),
+                ("rp", jp.sum(jp.square(w[:, :2]), -1)),
+                ("vz", jp.square(v[:, 2])),
+                ("slip", slip),
+                ("err_lin", jp.sum(jp.square(v[:, :2] - cmd_s[:, :2]), -1)),
+                ("err_wz", jp.square(w[:, 2] - cmd_s[:, 2])),
+                ("err_raw_lin", jp.sum(jp.square(v[:, :2] - raw[:, :2]), -1)),
+                ("err_raw_wz", jp.square(w[:, 2] - raw[:, 2])),
+                ("h", p["base_height"]),
+                ("c0", contact[:, 0]),
+                ("c1", contact[:, 1]),
+                ("c2", contact[:, 2]),
+                ("c3", contact[:, 3]),
+                ("sat", jp.mean(jp.abs(p["torque"]) >= 0.99 * stall(p["domain"]), -1)),
+                ("cnt", jp.ones(n)),
+            ):
                 acc[k] = acc[k] + ok * val
     out = {k: np.asarray(v) / np.maximum(np.asarray(acc["cnt"]), 1) for k, v in acc.items()}
     xy = jp.where((fallen | edge)[:, None], xy, st.sim.data.qpos[:, :2])
     speed = jp.linalg.norm(c_world, axis=-1)
-    out["prog"] = np.array(jp.sum((xy - xy0) * c_world, -1) / jp.maximum(speed, 1e-9) ** 2
-                             / ((steps - 1) * dt))
+    out["prog"] = np.array(
+        jp.sum((xy - xy0) * c_world, -1) / jp.maximum(speed, 1e-9) ** 2 / ((steps - 1) * dt)
+    )
     out["prog"][np.asarray(speed) == 0] = np.nan
     out["xy"] = np.asarray(xy)  # where each episode ended (or the final position)
     out["edge"] = np.asarray(edge)
@@ -181,43 +222,64 @@ def summarize(m, labels, cmds):
         const = np.all(cmds[sel] == c)
         axis = int(np.argmax(np.abs(c))) if const and np.any(c) else None
         v = [g("vx"), g("vy"), g("wz")]
-        rows.append(dict(
-            cmd=str(label), fall=100.0 * m["fallen"][sel].mean(),
-            t_fall=np.nanmean(m["t_fall"][sel]) if m["fallen"][sel].any() else np.nan,
-            track=(v[axis] / c[axis]) if axis is not None else np.nan,
-            vx=v[0], vy=v[1], wz=v[2],
-            yaw=m["yaw"][alive].mean() if alive.any() and const and c[2] == 0 else np.nan,
-            err_lin=np.sqrt(g("err_lin")), err_wz=np.sqrt(g("err_wz")),
-            err_raw_lin=np.sqrt(g("err_raw_lin")), err_raw_wz=np.sqrt(g("err_raw_wz")),
-            qacc=np.sqrt(g("qacc")), rp=np.sqrt(g("rp")), vz=np.sqrt(g("vz")), slip=g("slip"),
-            height=g("h"), contact=[g(f"c{i}") for i in range(4)],
-            prog=np.nanmean(m["prog"][sel]) if "prog" in m and np.isfinite(m["prog"][sel]).any() else np.nan,
-            sat=100.0 * g("sat") if "sat" in m else np.nan,
-            edge=100.0 * m["edge"][sel].mean() if "edge" in m else 0.0,
-        ))
+        rows.append(
+            dict(
+                cmd=str(label),
+                fall=100.0 * m["fallen"][sel].mean(),
+                t_fall=np.nanmean(m["t_fall"][sel]) if m["fallen"][sel].any() else np.nan,
+                track=(v[axis] / c[axis]) if axis is not None else np.nan,
+                vx=v[0],
+                vy=v[1],
+                wz=v[2],
+                yaw=m["yaw"][alive].mean() if alive.any() and const and c[2] == 0 else np.nan,
+                err_lin=np.sqrt(g("err_lin")),
+                err_wz=np.sqrt(g("err_wz")),
+                err_raw_lin=np.sqrt(g("err_raw_lin")),
+                err_raw_wz=np.sqrt(g("err_raw_wz")),
+                qacc=np.sqrt(g("qacc")),
+                rp=np.sqrt(g("rp")),
+                vz=np.sqrt(g("vz")),
+                slip=g("slip"),
+                height=g("h"),
+                contact=[g(f"c{i}") for i in range(4)],
+                prog=np.nanmean(m["prog"][sel])
+                if "prog" in m and np.isfinite(m["prog"][sel]).any()
+                else np.nan,
+                sat=100.0 * g("sat") if "sat" in m else np.nan,
+                edge=100.0 * m["edge"][sel].mean() if "edge" in m else 0.0,
+            )
+        )
     return rows
 
 
 def print_rows(title, rows, h_nom=None):
     """Print the table; returns its text (for --out)."""
-    lines = [f"[{title}]",
-             f"  {'cmd':11s} {'fall%':>5s} {'track':>6s} {'vx':>6s} {'vy':>6s} {'wz':>6s} "
-             f"{'yaw°':>6s} {'qacc':>7s} {'rp_rate':>7s} {'vz':>6s} {'slip':>6s}"]
+    lines = [
+        f"[{title}]",
+        f"  {'cmd':11s} {'fall%':>5s} {'track':>6s} {'vx':>6s} {'vy':>6s} {'wz':>6s} "
+        f"{'yaw°':>6s} {'qacc':>7s} {'rp_rate':>7s} {'vz':>6s} {'slip':>6s}",
+    ]
     for r in rows:
-        lines.append(f"  {r['cmd']:11s} {r['fall']:5.1f} {r['track']:6.2f} {r['vx']:+6.2f} "
-                     f"{r['vy']:+6.2f} {r['wz']:+6.2f} {r['yaw']:6.1f} {r['qacc']:7.1f} "
-                     f"{r['rp']:7.3f} {r['vz']:6.3f} {r['slip']:6.3f}")
+        lines.append(
+            f"  {r['cmd']:11s} {r['fall']:5.1f} {r['track']:6.2f} {r['vx']:+6.2f} "
+            f"{r['vy']:+6.2f} {r['wz']:+6.2f} {r['yaw']:6.1f} {r['qacc']:7.1f} "
+            f"{r['rp']:7.3f} {r['vz']:6.3f} {r['slip']:6.3f}"
+        )
     walk = [r for r in rows if r["cmd"] != "stand"]
-    lines.append(f"  {'MEAN walk':11s} {np.nanmean([r['fall'] for r in walk]):5.1f} "
-                 f"{np.nanmean([r['track'] for r in walk]):6.2f} {'':6s} {'':6s} {'':6s} "
-                 f"{np.nanmean([r['yaw'] for r in walk]):6.1f} {np.nanmean([r['qacc'] for r in walk]):7.1f} "
-                 f"{np.nanmean([r['rp'] for r in walk]):7.3f} {np.nanmean([r['vz'] for r in walk]):6.3f} "
-                 f"{np.nanmean([r['slip'] for r in walk]):6.3f}")
+    lines.append(
+        f"  {'MEAN walk':11s} {np.nanmean([r['fall'] for r in walk]):5.1f} "
+        f"{np.nanmean([r['track'] for r in walk]):6.2f} {'':6s} {'':6s} {'':6s} "
+        f"{np.nanmean([r['yaw'] for r in walk]):6.1f} {np.nanmean([r['qacc'] for r in walk]):7.1f} "
+        f"{np.nanmean([r['rp'] for r in walk]):7.3f} {np.nanmean([r['vz'] for r in walk]):6.3f} "
+        f"{np.nanmean([r['slip'] for r in walk]):6.3f}"
+    )
     for r in rows:
         if r["cmd"] == "stand":
             nom = f" (nominal {h_nom * 1000:.1f})" if h_nom else ""
-            lines.append(f"  stand pose: height {r['height'] * 1000:.1f} mm{nom}, feet in contact "
-                         f"FL FR BL BR {' '.join(f'{c:.2f}' for c in r['contact'])}")
+            lines.append(
+                f"  stand pose: height {r['height'] * 1000:.1f} mm{nom}, feet in contact "
+                f"FL FR BL BR {' '.join(f'{c:.2f}' for c in r['contact'])}"
+            )
     text = "\n".join(lines)
     print("\n" + text, flush=True)
     return text
@@ -251,22 +313,31 @@ def eval_terrain(cfg, n_per, policy=None, title="loco"):
     level = np.array([lv for _, lv in cells for _ in range(n_per)])
     env = LocoEnv(cfg, len(labels))
     rows = summarize(rollout(env, policy, lambda t: cmds, hold, level=level), labels, cmds)
-    by_cmd = {c[0]: rows[i * L:(i + 1) * L] for i, c in enumerate(TERRAIN_COMMANDS)}
+    by_cmd = {c[0]: rows[i * L : (i + 1) * L] for i, c in enumerate(TERRAIN_COMMANDS)}
 
     lines = [f"[{title}: terrain seed {EVAL_TERRAIN_SEED}, {n_per} per level]"]
-    head = (f"  {'level':>5s} {'fall%':>5s} {'edge%':>5s} {'prog':>5s} {'track':>6s} {'slip':>6s} "
-            f"{'sat%':>5s} {'vz':>6s} {'rp_rate':>7s} {'qacc':>7s} {'height':>6s}")
+    head = (
+        f"  {'level':>5s} {'fall%':>5s} {'edge%':>5s} {'prog':>5s} {'track':>6s} {'slip':>6s} "
+        f"{'sat%':>5s} {'vz':>6s} {'rp_rate':>7s} {'qacc':>7s} {'height':>6s}"
+    )
     for name, rs in by_cmd.items():
         lines += [f"  -- {name}", head]
         for lv, r in enumerate(rs):
-            lines.append(f"  {lv:5d} {r['fall']:5.1f} {r['edge']:5.1f} {r['prog']:5.2f} {r['track']:6.2f} "
-                         f"{r['slip']:6.3f} {r['sat']:5.1f} {r['vz']:6.3f} {r['rp']:7.3f} {r['qacc']:7.1f} "
-                         f"{r['height'] * 1000:6.1f}")
-        mean = lambda k: np.mean(v[np.isfinite(v)]) if np.isfinite(v := np.array([r[k] for r in rs])).any() \
+            lines.append(
+                f"  {lv:5d} {r['fall']:5.1f} {r['edge']:5.1f} {r['prog']:5.2f} {r['track']:6.2f} "
+                f"{r['slip']:6.3f} {r['sat']:5.1f} {r['vz']:6.3f} {r['rp']:7.3f} {r['qacc']:7.1f} "
+                f"{r['height'] * 1000:6.1f}"
+            )
+        mean = lambda k: (
+            np.mean(v[np.isfinite(v)])
+            if np.isfinite(v := np.array([r[k] for r in rs])).any()
             else np.nan
-        lines.append(f"  {'MEAN':>5s} {mean('fall'):5.1f} {mean('edge'):5.1f} {mean('prog'):5.2f} "
-                     f"{mean('track'):6.2f} {mean('slip'):6.3f} {mean('sat'):5.1f} {mean('vz'):6.3f} "
-                     f"{mean('rp'):7.3f} {mean('qacc'):7.1f} {mean('height') * 1000:6.1f}")
+        )
+        lines.append(
+            f"  {'MEAN':>5s} {mean('fall'):5.1f} {mean('edge'):5.1f} {mean('prog'):5.2f} "
+            f"{mean('track'):6.2f} {mean('slip'):6.3f} {mean('sat'):5.1f} {mean('vz'):6.3f} "
+            f"{mean('rp'):7.3f} {mean('qacc'):7.1f} {mean('height') * 1000:6.1f}"
+        )
     text = "\n".join(lines)
     print("\n" + text, flush=True)
     return by_cmd, text
@@ -284,13 +355,23 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ckpt", default="")
     p.add_argument("--open-loop", action="store_true")
-    p.add_argument("--per-cmd", type=int, default=None,
-                   help="envs per command (per command and level with --terrain); default 32 / 64")
-    p.add_argument("--terrain", action="store_true",
-                   help="per-level table on the held-out terrain map instead of the flat commands")
+    p.add_argument(
+        "--per-cmd",
+        type=int,
+        default=None,
+        help="envs per command (per command and level with --terrain); default 32 / 64",
+    )
+    p.add_argument(
+        "--terrain",
+        action="store_true",
+        help="per-level table on the held-out terrain map instead of the flat commands",
+    )
     p.add_argument("--nominal", action="store_true", help="no randomization/pushes")
-    p.add_argument("--v2-conditions", action="store_true",
-                   help="evaluate under loco_v2's training randomization (the normal-controls bar)")
+    p.add_argument(
+        "--v2-conditions",
+        action="store_true",
+        help="evaluate under loco_v2's training randomization (the normal-controls bar)",
+    )
     p.add_argument("--out", default="", help="also write the table(s) to this file")
     args = p.parse_args()
 
@@ -310,13 +391,24 @@ def main():
     if args.ckpt:
         from scout_rl.loco.config import gait_from_ckpt
 
-        tables.append(run(gait_from_ckpt(cfg, args.ckpt), args.per_cmd, load_loco_policy(args.ckpt),
-                          f"policy {args.ckpt}")[1])
+        tables.append(
+            run(
+                gait_from_ckpt(cfg, args.ckpt),
+                args.per_cmd,
+                load_loco_policy(args.ckpt),
+                f"policy {args.ckpt}",
+            )[1]
+        )
     if args.out and tables:
-        flags = " ".join(f"--{k.replace('_', '-')}" for k in ("v2_conditions", "nominal", "open_loop", "terrain")
-                         if getattr(args, k))
+        flags = " ".join(
+            f"--{k.replace('_', '-')}"
+            for k in ("v2_conditions", "nominal", "open_loop", "terrain")
+            if getattr(args, k)
+        )
         with open(args.out, "w") as f:
-            f.write(f"# evaluate {flags} --per-cmd {args.per_cmd} ({time.strftime('%Y-%m-%d %H:%M')})\n")
+            f.write(
+                f"# evaluate {flags} --per-cmd {args.per_cmd} ({time.strftime('%Y-%m-%d %H:%M')})\n"
+            )
             f.write("\n\n".join(tables) + "\n")
         print(f"\nwrote {args.out}")
 

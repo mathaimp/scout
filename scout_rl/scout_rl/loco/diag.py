@@ -123,8 +123,11 @@ def cmd_stand(targets):
             h.append(np.asarray(p["base_height"]))
             w.append(np.asarray(p["base_angvel"][:, :2]))
         c, h, w = np.stack(c), np.stack(h), np.stack(w)
-        print(f"  {label:42s} height {h.mean() * 1000:5.1f} mm | contact {FEET} {np.round(c.mean((0, 1)), 2)}"
-              f" | sway {np.sqrt((w ** 2).sum(-1).mean()):.3f}", flush=True)
+        print(
+            f"  {label:42s} height {h.mean() * 1000:5.1f} mm | contact {FEET} {np.round(c.mean((0, 1)), 2)}"
+            f" | sway {np.sqrt((w**2).sum(-1).mean()):.3f}",
+            flush=True,
+        )
 
 
 def cmd_height(targets):
@@ -137,11 +140,18 @@ def cmd_height(targets):
     for label, path in expand(targets):
         D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
-        for name, cmd in (("stand", (0.0, 0.0, 0.0)), ("fwd .3", (0.3, 0.0, 0.0)), ("fwd .5", (0.5, 0.0, 0.0))):
+        for name, cmd in (
+            ("stand", (0.0, 0.0, 0.0)),
+            ("fwd .3", (0.3, 0.0, 0.0)),
+            ("fwd .5", (0.5, 0.0, 0.0)),
+        ):
             H, DZ, CS, CW, VZ = [], [], [], [], []
             for st, _, p in D.run(pol, cmd, 400):
                 H.append(np.asarray(p["base_height"]))
-                DZ.append(np.asarray(st.info["act_filt"][:, 2:].reshape(D.n, 4, 3)[..., 2]) * D.cfg.gait.res_scale[2])
+                DZ.append(
+                    np.asarray(st.info["act_filt"][:, 2:].reshape(D.n, 4, 3)[..., 2])
+                    * D.cfg.gait.res_scale[2]
+                )
                 c = np.asarray(p["foot_contact"]) > 0.5
                 ph = np.asarray(phases(st.info["phi"], offs))
                 stance = (ph < D.cfg.gait.duty) | (np.asarray(st.info["act_level"])[:, None] < 0.5)
@@ -150,9 +160,12 @@ def cmd_height(targets):
                 VZ.append(np.asarray(p["base_linvel"][:, 2]))
             H, DZ, CW = np.array(H), np.array(DZ), np.array(CW)
             swing = np.nanmean(CW) if np.isfinite(CW).any() else float("nan")
-            print(f"  {label[:34]:34s} {name:7s} height {H.mean() * 1000:5.1f} | dz {FEET} "
-                  f"{np.round(-DZ.mean((0, 1)) * 1000, 1)} mm | contact stance {np.nanmean(CS):.2f} swing {swing:.2f}"
-                  f" | vz {np.sqrt(np.mean(np.square(VZ))):.3f}", flush=True)
+            print(
+                f"  {label[:34]:34s} {name:7s} height {H.mean() * 1000:5.1f} | dz {FEET} "
+                f"{np.round(-DZ.mean((0, 1)) * 1000, 1)} mm | contact stance {np.nanmean(CS):.2f} swing {swing:.2f}"
+                f" | vz {np.sqrt(np.mean(np.square(VZ))):.3f}",
+                flush=True,
+            )
 
 
 def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
@@ -170,7 +183,9 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
     verts = []
     for g in gids:
         mid = m.geom_dataid[g]
-        verts.append(m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]][::4])
+        verts.append(
+            m.mesh_vert[m.mesh_vertadr[mid] : m.mesh_vertadr[mid] + m.mesh_vertnum[mid]][::4]
+        )
     nv = min(len(v) for v in verts)
     V, gids = jp.array(np.stack([v[:nv] for v in verts])), jp.array(gids)
     sim, base_id = D.env.sim, m.body("base").id
@@ -179,11 +194,17 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
     @jax.vmap
     def extra(s):
         d = s.data
-        w = jp.einsum("fij,fvj->fvi", d.geom_xmat[gids].reshape(4, 3, 3), V) + d.geom_xpos[gids][:, None]
+        w = (
+            jp.einsum("fij,fvj->fvi", d.geom_xmat[gids].reshape(4, 3, 3), V)
+            + d.geom_xpos[gids][:, None]
+        )
         low = w[jp.arange(4), jp.argmin(w[..., 2], -1)]  # lowest cap point, world
         rel = (low - d.site_xpos[sim.foot_site_ids]) @ d.xmat[base_id].reshape(3, 3)
-        return {"land_x": rel[:, 0], "fz": -d.sensordata[sim.foot_force_idx][:, 2],
-                "fvz": d.sensordata[sim.foot_linvel_idx][:, 2]}
+        return {
+            "land_x": rel[:, 0],
+            "fz": -d.sensordata[sim.foot_force_idx][:, 2],
+            "fvz": d.sensordata[sim.foot_linvel_idx][:, 2],
+        }
 
     for label, path in expand(targets):
         D = nominal(D.n, path)
@@ -192,33 +213,58 @@ def cmd_bounce(targets, speeds=(0.3, 0.5), nbins=10):
             r = {k: [] for k in ("vz", "h", "phi", "con", "fvz", "fz", "lx", "a", "res")}
             for st, a, p in D.run(pol, (v, 0.0, 0.0), 500):
                 e = extra(st.sim)
-                r["vz"].append(p["base_linvel"][:, 2]); r["h"].append(p["base_height"])
-                r["phi"].append(st.info["phi"]); r["con"].append(p["foot_contact"])
-                r["fvz"].append(e["fvz"]); r["fz"].append(e["fz"]); r["lx"].append(e["land_x"])
-                r["a"].append(a); r["res"].append(st.info["act_filt"][:, 2:])
+                r["vz"].append(p["base_linvel"][:, 2])
+                r["h"].append(p["base_height"])
+                r["phi"].append(st.info["phi"])
+                r["con"].append(p["foot_contact"])
+                r["fvz"].append(e["fvz"])
+                r["fz"].append(e["fz"])
+                r["lx"].append(e["land_x"])
+                r["a"].append(a)
+                r["res"].append(st.info["act_filt"][:, 2:])
             r = {k: np.asarray(jp.stack(x)) for k, x in r.items()}  # (T, n, ...)
             con = r["con"] > 0.5
             tt, ee, ff = np.nonzero((~con[:-1]) & con[1:])  # touchdown at t + 1
             pre_v = r["fvz"][tt, ee, ff]
-            peak = np.array([r["fz"][t + 1: t + 4, e, f].max() for t, e, f in zip(tt, ee, ff)
-                             if t + 4 <= len(r["fz"])]) / weight
+            peak = (
+                np.array(
+                    [
+                        r["fz"][t + 1 : t + 4, e, f].max()
+                        for t, e, f in zip(tt, ee, ff)
+                        if t + 4 <= len(r["fz"])
+                    ]
+                )
+                / weight
+            )
             land = r["lx"][tt + 1, ee, ff] * 1000
             stance_lx = r["lx"][con] * 1000
             bins = np.minimum(((r["phi"] % 0.5) / 0.5 * nbins).astype(int), nbins - 1)
             vz_bin = np.array([r["vz"][bins == b].mean() for b in range(nbins)])
-            vzr_bin = np.array([np.sqrt(np.square(r["vz"][bins == b]).mean()) for b in range(nbins)])
+            vzr_bin = np.array(
+                [np.sqrt(np.square(r["vz"][bins == b]).mean()) for b in range(nbins)]
+            )
             h_bin = np.array([r["h"][bins == b].mean() for b in range(nbins)]) * 1000
-            freq = np.diff(np.unwrap(r["phi"] * 2 * np.pi, axis=0), axis=0).mean() / (2 * np.pi) / D.env.dt
-            print(f"\n[{label}] fwd {v}  vz {np.sqrt(np.square(r['vz']).mean()):.3f}  height {r['h'].mean() * 1000:.1f} mm,"
-                  f" swing p-p {np.ptp(h_bin):.2f} mm | touchdowns {len(tt)}  pre-contact foot vz {pre_v.mean():+.3f} m/s"
-                  f"  peak Fz {peak.mean():.2f}x wt (p90 {np.percentile(peak, 90):.2f}) | lands at x {land.mean():+.1f} mm"
-                  f" (stance mean {stance_lx.mean():+.1f}, sd {stance_lx.std():.1f}) | raw df {r['a'][..., 0].mean():+.2f}"
-                  f" dh {r['a'][..., 1].mean():+.2f}  res rms {np.sqrt(np.square(r['res']).mean()):.2f}  f {freq:.2f} Hz",
-                  flush=True)
-            print("   phase   " + " ".join(f"{(b + .5) / nbins:5.2f}" for b in range(nbins)))
+            freq = (
+                np.diff(np.unwrap(r["phi"] * 2 * np.pi, axis=0), axis=0).mean()
+                / (2 * np.pi)
+                / D.env.dt
+            )
+            print(
+                f"\n[{label}] fwd {v}  vz {np.sqrt(np.square(r['vz']).mean()):.3f}  height {r['h'].mean() * 1000:.1f} mm,"
+                f" swing p-p {np.ptp(h_bin):.2f} mm | touchdowns {len(tt)}  pre-contact foot vz {pre_v.mean():+.3f} m/s"
+                f"  peak Fz {peak.mean():.2f}x wt (p90 {np.percentile(peak, 90):.2f}) | lands at x {land.mean():+.1f} mm"
+                f" (stance mean {stance_lx.mean():+.1f}, sd {stance_lx.std():.1f}) | raw df {r['a'][..., 0].mean():+.2f}"
+                f" dh {r['a'][..., 1].mean():+.2f}  res rms {np.sqrt(np.square(r['res']).mean()):.2f}  f {freq:.2f} Hz",
+                flush=True,
+            )
+            print("   phase   " + " ".join(f"{(b + 0.5) / nbins:5.2f}" for b in range(nbins)))
             print("   vz mean " + " ".join(f"{x * 100:+5.1f}" for x in vz_bin) + "  (cm/s)")
             print("   vz rms  " + " ".join(f"{x * 100:5.1f}" for x in vzr_bin) + "  (cm/s)")
-            print("   h       " + " ".join(f"{x - h_bin.mean():+5.1f}" for x in h_bin) + "  (mm vs mean)")
+            print(
+                "   h       "
+                + " ".join(f"{x - h_bin.mean():+5.1f}" for x in h_bin)
+                + "  (mm vs mean)"
+            )
 
 
 def cmd_actions(targets):
@@ -230,9 +276,14 @@ def cmd_actions(targets):
         D = nominal(D.n, path)
         pol = policy(path, D.n, D.env.action_size)
         for name, cmd in (("stand", (0.0, 0.0, 0.0)), ("fwd .3", (0.3, 0.0, 0.0))):
-            A = np.stack([np.asarray(a) for _, a, _ in D.run(pol, cmd, 300)]).reshape(-1, D.env.action_size)
-            print(f"  {label[:30]:30s} {name:6s} df,dh {A[:, :2].mean(0)}  xyz {FEET} {A[:, 2:].mean(0)}"
-                  f"  max|a| {np.abs(A).max():.2f}", flush=True)
+            A = np.stack([np.asarray(a) for _, a, _ in D.run(pol, cmd, 300)]).reshape(
+                -1, D.env.action_size
+            )
+            print(
+                f"  {label[:30]:30s} {name:6s} df,dh {A[:, :2].mean(0)}  xyz {FEET} {A[:, 2:].mean(0)}"
+                f"  max|a| {np.abs(A).max():.2f}",
+                flush=True,
+            )
 
 
 def cmd_rewards(targets):
@@ -254,16 +305,26 @@ def cmd_rewards(targets):
     keys = [k for k in w if any(abs(r[k]) > 1e-4 for r in rows.values())]
     print(f"{'':30s}" + "".join(f"{k[:11]:>12s}" for k in keys) + f"{'TOTAL':>10s}")
     for name, r in rows.items():
-        print(f"{name:30s}" + "".join(f"{r[k]:12.4f}" for k in keys)
-              + f"{sum(r[k] for k in keys if k != 'termination'):10.4f}")
+        print(
+            f"{name:30s}"
+            + "".join(f"{r[k]:12.4f}" for k in keys)
+            + f"{sum(r[k] for k in keys if k != 'termination'):10.4f}"
+        )
 
 
-COMMANDS = {"stand": cmd_stand, "height": cmd_height, "bounce": cmd_bounce,
-            "actions": cmd_actions, "rewards": cmd_rewards}
+COMMANDS = {
+    "stand": cmd_stand,
+    "height": cmd_height,
+    "bounce": cmd_bounce,
+    "actions": cmd_actions,
+    "rewards": cmd_rewards,
+}
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("command", choices=list(COMMANDS))
     p.add_argument("targets", nargs="+", help="checkpoint .npz, checkpoint folder, or 'zero'")
     args = p.parse_args()

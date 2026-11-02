@@ -64,8 +64,10 @@ def check_gait_continuity():
     assert abs(pos[:, 2].max() - h) < 1e-6 and pos[:, 2].min() >= -1e-9
     overshoot = max(pos[:, 0].max() - 0.06, -0.06 - pos[:, 0].min())
     assert overshoot < 0.15 * 0.12, overshoot
-    print(f"gait continuity check ok: max |dv| per sample {acc_jump:.4f} m/s, "
-          f"apex {pos[:, 2].max()*100:.1f} cm, swing overshoot {overshoot*1000:.1f} mm")
+    print(
+        f"gait continuity check ok: max |dv| per sample {acc_jump:.4f} m/s, "
+        f"apex {pos[:, 2].max() * 100:.1f} cm, swing overshoot {overshoot * 1000:.1f} mm"
+    )
 
 
 def check_stance_velocity():
@@ -137,7 +139,9 @@ def check_joystick():
     assert 0.0 < just_out < 0.05 * c.vx_range[1], just_out
     assert np.allclose(cmd(-1.0, -1.0, -1.0, 0.5), 0.5 * cmd(-1.0, -1.0, -1.0))
     # a full diagonal never exceeds the per-axis limits
-    assert np.all(np.abs(cmd(-1.0, -1.0, 0.0)) <= np.array([c.vx_range[1], c.vy_range[1], 0.0]) + 1e-6)
+    assert np.all(
+        np.abs(cmd(-1.0, -1.0, 0.0)) <= np.array([c.vx_range[1], c.vy_range[1], 0.0]) + 1e-6
+    )
 
     # Gamepad on a fake backend: edge-detected buttons, B held, hot-plug
     class Fake:
@@ -183,13 +187,15 @@ def check_stress_scenarios():
     assert len(labels) == len(g["scen"]) * per_scen == dom["action_delay"].shape[0]
     assert dom["action_delay"].dtype == jp.int32
     i150 = [s for s, _ in g["scen"]].index("150 ms")
-    assert np.all(np.asarray(dom["action_delay"][i150 * per_scen:(i150 + 1) * per_scen]) == 75)
+    assert np.all(np.asarray(dom["action_delay"][i150 * per_scen : (i150 + 1) * per_scen]) == 75)
     assert np.all(np.asarray(dom["action_delay"][:per_scen]) == 38)  # nominal 76 ms
     assert cfg.sim.max_action_delay_steps >= 75 and cfg.sim.randomize
     # A4 friction, A5 offsets (fixed magnitude, mixed signs), everything else nominal
     labels, _, _, dom = S.build_constant(S.GROUPS["A4"], S.group_config(S.GROUPS["A4"]), per=1)
     k = labels.index("mu 0.2 | fwd .5 hdg")
-    assert np.isclose(float(dom["floor_friction"][k]), 0.2) and np.isclose(float(dom["voltage"][k]), 7.4)
+    assert np.isclose(float(dom["floor_friction"][k]), 0.2) and np.isclose(
+        float(dom["voltage"][k]), 7.4
+    )
     labels, _, _, dom = S.build_constant(S.GROUPS["A5"], S.group_config(S.GROUPS["A5"]), per=1)
     off = np.asarray(dom["joint_offset"][labels.index("offset ±5.0° | back .3")])
     assert np.allclose(np.abs(off), 5.0 * np.pi / 180) and (off > 0).any() and (off < 0).any()
@@ -203,7 +209,9 @@ def check_stress_scenarios():
     r = labels.index("reversal ±")
     assert sched[0, r, 0] == np.float32(0.6) and sched[150, r, 0] == np.float32(-0.4)
     tw = labels.index("twitchy 0.2s")
-    assert not np.allclose(sched[0, tw], sched[0, tw + 1]) and np.allclose(sched[0, tw], sched[9, tw])
+    assert not np.allclose(sched[0, tw], sched[0, tw + 1]) and np.allclose(
+        sched[0, tw], sched[9, tw]
+    )
     assert hold[labels.index("straight 60s hdg")] and not hold[r]
     # D1: exactly one weakened joint per scenario, at the named strength
     labels, _, _, dom = S.build_constant(S.GROUPS["D1"], S.group_config(S.GROUPS["D1"]), per=1)
@@ -222,14 +230,22 @@ def check_stress_scenarios():
     assert cfg.steps(cfg.nominal_action_delay_s) + 20 <= cfg.max_action_delay_steps  # buffer fits
     labels, _, _, dom = S.build_constant(S.GROUPS["D3"], S.group_config(S.GROUPS["D3"]), per=1)
     k = labels.index("6.0 V + sag 1.5 | yaw .5")
-    assert np.isclose(float(dom["voltage"][k]), 6.0) and np.isclose(float(dom["voltage_sag"][k]), 1.5)
+    assert np.isclose(float(dom["voltage"][k]), 6.0) and np.isclose(
+        float(dom["voltage_sag"][k]), 1.5
+    )
     assert float(dom["voltage_sag"][labels.index("nominal | stand")]) == 0.0
     labels, _, _, dom = S.build_constant(S.GROUPS["D4"], S.group_config(S.GROUPS["D4"]), per=1)
     k = labels.index("soft x0.25 mu 1.5 | left .25")
-    assert np.isclose(float(dom["foot_contact_scale"][k]), 0.25) and np.isclose(float(dom["floor_friction"][k]), 1.5)
-    assert np.isclose(float(dom["foot_contact_scale"][labels.index("authored mu 1.5 | stand")]), 1.0)
-    print(f"stress scenario check ok: {len(S.GROUPS)} groups; overrides, buffers, schedules, weak servo, "
-          f"comms, sag, contact")
+    assert np.isclose(float(dom["foot_contact_scale"][k]), 0.25) and np.isclose(
+        float(dom["floor_friction"][k]), 1.5
+    )
+    assert np.isclose(
+        float(dom["foot_contact_scale"][labels.index("authored mu 1.5 | stand")]), 1.0
+    )
+    print(
+        f"stress scenario check ok: {len(S.GROUPS)} groups; overrides, buffers, schedules, weak servo, "
+        f"comms, sag, contact"
+    )
 
 
 def gpu_available() -> bool:
@@ -263,8 +279,10 @@ def check_env():
     dq = float(jp.abs(st.info["q_target"] - env.q_stand).max())
     assert dq < 1e-5, dq
     assert not bool(st.done.any())
-    print(f"env check ok: obs {env.obs_size}, critic {env.critic_size}, est {env.est_size}; "
-          f"zero command holds the stand pose (max dq {dq:.1e})")
+    print(
+        f"env check ok: obs {env.obs_size}, critic {env.critic_size}, est {env.est_size}; "
+        f"zero command holds the stand pose (max dq {dq:.1e})"
+    )
 
 
 def check_terrain_env():
@@ -281,19 +299,32 @@ def check_terrain_env():
     nominal = replace(base, sim=replace(base.sim, randomize=False, pushes=False))
     flat = TerrainConfig(rough_amp=(0.0, 0.0), slope_deg=(0.0, 0.0))
     n, res = 32, {}
-    for name, cfg in (("plane", nominal), ("flat terrain", replace(nominal, sim=replace(nominal.sim, terrain=flat)))):
+    for name, cfg in (
+        ("plane", nominal),
+        ("flat terrain", replace(nominal, sim=replace(nominal.sim, terrain=flat))),
+    ):
         env = LocoEnv(cfg, n)
-        reset, step, priv = jax.jit(jax.vmap(env.reset)), jax.jit(jax.vmap(env.step)), jax.jit(jax.vmap(env.sim.privileged))
+        reset, step, priv = (
+            jax.jit(jax.vmap(env.reset)),
+            jax.jit(jax.vmap(env.step)),
+            jax.jit(jax.vmap(env.sim.privileged)),
+        )
         st = reset(jax.random.split(jax.random.PRNGKey(0), n))
         cmd = jp.tile(jp.array([0.3, 0.0, 0.0]), (n, 1))
         h, c, vx, fell = [], [], [], np.zeros(n, bool)
         for t in range(300):  # bare generator (zero action), 6 s forward at 0.3 m/s
-            info = dict(st.info, cmd=cmd, mode=jp.zeros_like(st.info["mode"]), timer=jp.full_like(st.info["timer"], 10**6))
+            info = dict(
+                st.info,
+                cmd=cmd,
+                mode=jp.zeros_like(st.info["mode"]),
+                timer=jp.full_like(st.info["timer"], 10**6),
+            )
             st = step(st._replace(info=info), jp.zeros((n, env.action_size)))
             fell |= np.asarray(st.done)
             if t >= 100:
                 p = priv(st.sim)
-                h.append(np.asarray(p["base_height"])); c.append(np.asarray(p["foot_contact"]))
+                h.append(np.asarray(p["base_height"]))
+                c.append(np.asarray(p["foot_contact"]))
                 vx.append(np.asarray(p["base_linvel"][:, 0]))
         res[name] = (np.mean(h), np.mean(c), np.mean(vx), fell.sum())
     (h0, c0, v0, f0), (h1, c1, v1, f1) = res["plane"], res["flat terrain"]
@@ -302,24 +333,34 @@ def check_terrain_env():
     # sliding foot; seen 1/8 to 1/32 in the spike, before the map was split
     # into blocks: some of that was the float32 corner problem); after it, runs of
     # this check gave 0-2 (GPU run-to-run noise), so allow two in 32
-    assert f0 == 0 and f1 <= 2 and abs(h1 - h0) < 0.003 and abs(c1 - c0) < 0.05 and abs(v1 - v0) < 0.03, res
+    assert (
+        f0 == 0 and f1 <= 2 and abs(h1 - h0) < 0.003 and abs(c1 - c0) < 0.05 and abs(v1 - v0) < 0.03
+    ), res
 
     env = LocoEnv(replace(base, sim=replace(base.sim, terrain=TerrainConfig())), 256)
     st = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(1), 256))
     p = jax.vmap(env.sim.privileged)(st.sim)
-    sole = np.asarray(p["foot_height"]) - np.asarray(env.sole)  # sole bottom above the ground below it
+    sole = np.asarray(p["foot_height"]) - np.asarray(
+        env.sole
+    )  # sole bottom above the ground below it
     assert sole.min() > -1e-3, sole.min()  # nothing starts buried
     q = np.asarray(st.sim.data.qpos)
     T = env.sim.terrain
-    off = np.abs(q[:, None, :2] - T.tiles["centre"][None]).max(-1).min(-1)  # distance to the nearest tile centre
+    off = (
+        np.abs(q[:, None, :2] - T.tiles["centre"][None]).max(-1).min(-1)
+    )  # distance to the nearest tile centre
     assert off.max() <= T.cfg.tile / 2 - T.cfg.spawn_margin + 1e-4, off.max()
     floor = np.asarray(env.sim.floor_geom_ids)
     assert len(floor) == len(T.blocks())
     mf = jax.vmap(env.sim.model_for)(st.sim.domain).geom_friction[:, floor, 0]
-    assert np.allclose(mf, st.sim.domain["floor_friction"][:, None]), "floor friction randomization misses the heightfield"
-    print(f"terrain env check ok: flat terrain = plane (falls {f1} vs {f0} of {n}, height {h1 * 1000:.1f} vs {h0 * 1000:.1f} mm, contact "
-          f"{c1:.2f} vs {c0:.2f}, vx {v1:.3f} vs {v0:.3f}); terrain spawns: lowest sole {sole.min() * 1000:.1f} mm "
-          f"above ground, inside tiles; floor friction randomized")
+    assert np.allclose(mf, st.sim.domain["floor_friction"][:, None]), (
+        "floor friction randomization misses the heightfield"
+    )
+    print(
+        f"terrain env check ok: flat terrain = plane (falls {f1} vs {f0} of {n}, height {h1 * 1000:.1f} vs {h0 * 1000:.1f} mm, contact "
+        f"{c1:.2f} vs {c0:.2f}, vx {v1:.3f} vs {v0:.3f}); terrain spawns: lowest sole {sole.min() * 1000:.1f} mm "
+        f"above ground, inside tiles; floor friction randomized"
+    )
 
 
 def check_curriculum():
@@ -332,27 +373,65 @@ def check_curriculum():
     from scout_rl.sim.config import TerrainConfig
 
     base = LocoConfig()
-    env = LocoEnv(replace(base, sim=replace(base.sim, randomize=False, pushes=False, terrain=TerrainConfig())), 6)
+    env = LocoEnv(
+        replace(
+            base, sim=replace(base.sim, randomize=False, pushes=False, terrain=TerrainConfig())
+        ),
+        6,
+    )
     assert env.curriculum and env.critic_size == LocoEnv(base, 1).critic_size + 36
     L = env.n_levels
     # level, fell, commanded m, covered m -> expected
-    cases = [(3, True, 5.0, 5.0, 2), (3, False, 5.0, 4.5, 4), (3, False, 5.0, 1.0, 2), (3, False, 5.0, 3.0, 3),
-             (3, False, 0.5, 0.0, 3), (0, True, 5.0, 0.0, 0), (0, False, 5.0, 1.0, 0)]
+    cases = [
+        (3, True, 5.0, 5.0, 2),
+        (3, False, 5.0, 4.5, 4),
+        (3, False, 5.0, 1.0, 2),
+        (3, False, 5.0, 3.0, 3),
+        (3, False, 0.5, 0.0, 3),
+        (0, True, 5.0, 0.0, 0),
+        (0, False, 5.0, 1.0, 0),
+    ]
     nxt = jax.jit(env._next_level)
     for lv, fell, cd, pd, want in cases:
-        got = int(nxt(jp.int32(lv), jp.bool_(fell), jp.float32(cd), jp.float32(pd), jax.random.PRNGKey(lv)))
+        got = int(
+            nxt(
+                jp.int32(lv), jp.bool_(fell), jp.float32(cd), jp.float32(pd), jax.random.PRNGKey(lv)
+            )
+        )
         assert got == want, (lv, fell, cd, pd, got, want)
-    tops = {int(nxt(jp.int32(L - 1), jp.bool_(False), jp.float32(5.0), jp.float32(5.0), jax.random.PRNGKey(i)))
-            for i in range(40)}
+    tops = {
+        int(
+            nxt(
+                jp.int32(L - 1),
+                jp.bool_(False),
+                jp.float32(5.0),
+                jp.float32(5.0),
+                jax.random.PRNGKey(i),
+            )
+        )
+        for i in range(40)
+    }
     assert tops <= set(range(L)) and len(tops) > 3, tops  # past the top: a random level
 
     # (2) six envs on level 3, all at their last step: promote / demote / keep
     n = 6
-    st = jax.jit(jax.vmap(lambda k: env.reset(k, level=3)))(jax.random.split(jax.random.PRNGKey(0), n))
-    starts = np.asarray(jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(1), 64)).info["level"])
-    assert starts.min() >= 0 and starts.max() <= base.curriculum.init_max_level and len(set(starts)) > 2
-    info = dict(st.info, step=jp.full(n, base.episode_steps - 1, jp.int32),
-                cmd_dist=jp.full(n, 5.0), prog_dist=jp.array([4.5, 4.5, 1.0, 1.0, 3.0, 3.0]))
+    st = jax.jit(jax.vmap(lambda k: env.reset(k, level=3)))(
+        jax.random.split(jax.random.PRNGKey(0), n)
+    )
+    starts = np.asarray(
+        jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(1), 64)).info["level"]
+    )
+    assert (
+        starts.min() >= 0
+        and starts.max() <= base.curriculum.init_max_level
+        and len(set(starts)) > 2
+    )
+    info = dict(
+        st.info,
+        step=jp.full(n, base.episode_steps - 1, jp.int32),
+        cmd_dist=jp.full(n, 5.0),
+        prog_dist=jp.array([4.5, 4.5, 1.0, 1.0, 3.0, 3.0]),
+    )
     st = jax.jit(jax.vmap(env.step))(st._replace(info=info), jp.zeros((n, env.action_size)))
     assert np.asarray(st.truncation).all() and not np.asarray(st.done).any()
     lv = np.asarray(st.info["level"])
@@ -360,23 +439,33 @@ def check_curriculum():
     T = env.sim.terrain
     y = np.asarray(st.sim.data.qpos[:, 1])
     assert np.all(np.abs(y - lv * T.cfg.tile) <= T.cfg.tile / 2), (y, lv)  # spawned on that row
-    assert np.all(np.asarray(st.info["cmd_dist"]) == 0) and np.all(np.asarray(st.info["prog_dist"]) == 0)
+    assert np.all(np.asarray(st.info["cmd_dist"]) == 0) and np.all(
+        np.asarray(st.info["prog_dist"]) == 0
+    )
 
     # (3) scan = foot site height above the terrain at the grid points (numpy lookup)
     p = jax.vmap(env.sim.privileged)(st.sim)
     q = np.asarray(st.sim.data.qpos)
     feet = np.asarray(st.sim.data.site_xpos)[:, np.asarray(env.sim.foot_site_ids)]
-    yaw = np.arctan2(2 * (q[:, 3] * q[:, 6] + q[:, 4] * q[:, 5]), 1 - 2 * (q[:, 5] ** 2 + q[:, 6] ** 2))
+    yaw = np.arctan2(
+        2 * (q[:, 3] * q[:, 6] + q[:, 4] * q[:, 5]), 1 - 2 * (q[:, 5] ** 2 + q[:, 6] ** 2)
+    )
     g = T.cfg.scan_spacing * np.array([-1.0, 0.0, 1.0])
     grid = np.stack(np.meshgrid(g, g, indexing="ij"), -1).reshape(9, 2)
-    rot = np.stack([np.stack([np.cos(yaw), -np.sin(yaw)], -1), np.stack([np.sin(yaw), np.cos(yaw)], -1)], -2)
+    rot = np.stack(
+        [np.stack([np.cos(yaw), -np.sin(yaw)], -1), np.stack([np.sin(yaw), np.cos(yaw)], -1)], -2
+    )
     pts = feet[:, :, None, :2] + np.einsum("nij,kj->nki", rot, grid)[:, None]
     want = feet[:, :, None, 2] - T.ground(pts[..., 0], pts[..., 1])
     err = np.abs(np.asarray(p["foot_scan"]) - want).max()
     assert err < 1e-4, err
-    assert np.allclose(np.asarray(p["foot_scan"])[:, :, 4], np.asarray(p["foot_height"]), atol=1e-5)  # centre = under the foot
-    print(f"curriculum check ok: promote / demote / keep / random past the top, auto-reset spawns on the new level, "
-          f"starts 0..{base.curriculum.init_max_level}; critic +36 ground scan (err {err * 1000:.4f} mm)")
+    assert np.allclose(
+        np.asarray(p["foot_scan"])[:, :, 4], np.asarray(p["foot_height"]), atol=1e-5
+    )  # centre = under the foot
+    print(
+        f"curriculum check ok: promote / demote / keep / random past the top, auto-reset spawns on the new level, "
+        f"starts 0..{base.curriculum.init_max_level}; critic +36 ground scan (err {err * 1000:.4f} mm)"
+    )
 
 
 def check_stand_rewards():
@@ -389,18 +478,24 @@ def check_stand_rewards():
     st = jax.jit(env.reset)(jax.random.PRNGKey(0))
     priv = dict(env.sim.privileged(st.sim))
     zero_a = jp.zeros(env.action_size)
+
     def terms(contact, height, cmd):
         p = dict(priv, foot_contact=jp.asarray(contact, jp.float32), base_height=jp.asarray(height))
-        r = env._rewards(p, st.sim, jp.asarray(cmd, jp.float32), zero_a, zero_a, st.info, jp.zeros((), bool))
+        r = env._rewards(
+            p, st.sim, jp.asarray(cmd, jp.float32), zero_a, zero_a, st.info, jp.zeros((), bool)
+        )
         return float(r["stand_contact"]), float(r["stand_height"])
+
     stand, walk = [0.0, 0.0, 0.0], [0.3, 0.0, 0.0]
     assert terms([1, 1, 1, 1], env.h_nom, stand) == (0.0, 0.0)
     c, h = terms([1, 1, 1, 0], env.h_nom + 0.012, stand)
     assert c == 1.0 and abs(h - 0.012) < 1e-6, (c, h)
     assert terms([1, 1, 1, 0], env.h_nom + 0.012, walk) == (0.0, 0.0)  # walking: off
     w = env.cfg.rewards
-    print(f"stand reward check ok: one foot up {w['stand_contact']:+.2f}/s, 12 mm too tall {w['stand_height'] * 0.012:+.2f}/s, "
-          f"off while walking")
+    print(
+        f"stand reward check ok: one foot up {w['stand_contact']:+.2f}/s, 12 mm too tall {w['stand_height'] * 0.012:+.2f}/s, "
+        f"off while walking"
+    )
 
 
 def check_stand_residuals():
@@ -422,8 +517,10 @@ def check_stand_residuals():
         moved = feet[1] - feet[0]  # gait offsets cancel; IK/FK are exact
         assert np.allclose(moved, frac * np.asarray(cfg.gait.res_scale), atol=1e-5), (lvl, moved)
     s_ = np.asarray(cfg.gait.res_scale) * cfg.gait.stand_res_frac * 1000
-    print(f"stand residual check ok: authority {s_[0]:.0f} / {s_[1]:.0f} / {s_[2]:.0f} mm at zero command, "
-          f"full {np.asarray(cfg.gait.res_scale) * 1000} mm walking")
+    print(
+        f"stand residual check ok: authority {s_[0]:.0f} / {s_[1]:.0f} / {s_[2]:.0f} mm at zero command, "
+        f"full {np.asarray(cfg.gait.res_scale) * 1000} mm walking"
+    )
 
 
 def check_step_height():
@@ -435,20 +532,40 @@ def check_step_height():
 
     m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
     out = {}
-    for name, cfg in (("new", LocoConfig()), ("legacy", replace(LocoConfig(), gait=replace(LocoConfig().gait, **LEGACY_GAIT)))):
+    for name, cfg in (
+        ("new", LocoConfig()),
+        ("legacy", replace(LocoConfig(), gait=replace(LocoConfig().gait, **LEGACY_GAIT))),
+    ):
         g = cfg.gait
         ctrl = Controller(cfg, m)
-        st0 = dict(ctrl.init_state(jp.zeros(3), jp.array([0.0, 0.0, -1.0]), 0.0), act_level=jp.asarray(1.0))
+        st0 = dict(
+            ctrl.init_state(jp.zeros(3), jp.array([0.0, 0.0, -1.0]), 0.0), act_level=jp.asarray(1.0)
+        )
         z0 = float(np.asarray(ctrl.feet0)[:, 2].max())
         fn = jax.jit(lambda st, a: ctrl.targets(st, a, jp.zeros(3), jp.asarray(1.0))[0])
         for a_h, want in ((-1.0, 1 - g.dh_frac), (0.0, 1.0), (1.0, 1 + g.dh_up)):
             a = jp.zeros(ACTION_SIZE).at[1].set(a_h)
-            apex = max(float(np.asarray(kin.legs_fk(fn(dict(st0, act_filt=a, phi=jp.asarray(p)), a)[-1], ctrl.geo))[:, 2].max())
-                       for p in np.linspace(0.0, 1.0, 201)) - z0
+            apex = (
+                max(
+                    float(
+                        np.asarray(
+                            kin.legs_fk(
+                                fn(dict(st0, act_filt=a, phi=jp.asarray(p)), a)[-1], ctrl.geo
+                            )
+                        )[:, 2].max()
+                    )
+                    for p in np.linspace(0.0, 1.0, 201)
+                )
+                - z0
+            )
             assert abs(apex - want * g.h0) < 1e-3, (name, a_h, apex, want * g.h0)
             out[(name, a_h)] = apex
-    print("step height check ok: apex " + " / ".join(f"{out[('new', a)] * 100:.2f}" for a in (-1.0, 0.0, 1.0))
-          + " cm at action -1 / 0 / +1 (legacy gait: up to " + f"{out[('legacy', 1.0)] * 100:.2f} cm)")
+    print(
+        "step height check ok: apex "
+        + " / ".join(f"{out[('new', a)] * 100:.2f}" for a in (-1.0, 0.0, 1.0))
+        + " cm at action -1 / 0 / +1 (legacy gait: up to "
+        + f"{out[('legacy', 1.0)] * 100:.2f} cm)"
+    )
 
 
 def check_resolve_ckpt():
@@ -458,7 +575,9 @@ def check_resolve_ckpt():
     from pathlib import Path
 
     default = C.resolve_ckpt()
-    assert default == str((C.PKG_ROOT / C.DEFAULT_POLICY).resolve()) and C.resolve_ckpt("") == default
+    assert (
+        default == str((C.PKG_ROOT / C.DEFAULT_POLICY).resolve()) and C.resolve_ckpt("") == default
+    )
     cwd = os.getcwd()
     try:
         with tempfile.TemporaryDirectory() as d:
@@ -466,7 +585,9 @@ def check_resolve_ckpt():
             assert C.resolve_ckpt(C.DEFAULT_POLICY) == default
             assert C.resolve_ckpt(default) == default
             Path("mine.npz").touch()
-            assert C.resolve_ckpt("mine.npz") == str(Path(d, "mine.npz").resolve())  # the current directory first
+            assert C.resolve_ckpt("mine.npz") == str(
+                Path(d, "mine.npz").resolve()
+            )  # the current directory first
             try:
                 C.resolve_ckpt("checkpoints/nope/ckpt_1.npz")
                 raise AssertionError("missing checkpoint accepted")
@@ -474,7 +595,9 @@ def check_resolve_ckpt():
                 assert "nope" in str(e)
     finally:
         os.chdir(cwd)
-    print(f"checkpoint path check ok: default {C.DEFAULT_POLICY}, relative to scout_rl/ from anywhere")
+    print(
+        f"checkpoint path check ok: default {C.DEFAULT_POLICY}, relative to scout_rl/ from anywhere"
+    )
 
 
 def check_gait_from_ckpt():
@@ -499,7 +622,9 @@ def check_gait_from_ckpt():
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
             assert gait_from_ckpt(base, ckpt).gait == replace(base.gait, **LEGACY_GAIT) and w
-    print(f"gait-from-checkpoint check ok: saved gait restored, missing keys -> legacy {LEGACY_GAIT}")
+    print(
+        f"gait-from-checkpoint check ok: saved gait restored, missing keys -> legacy {LEGACY_GAIT}"
+    )
 
 
 def check_runtime_parity():
@@ -516,16 +641,32 @@ def check_runtime_parity():
     cfg = LocoConfig()
     cfg = replace(cfg, sim=replace(cfg.sim, pushes=False))
     env = LocoEnv(cfg, 1)
-    params = nets.init_params(jax.random.PRNGKey(0), env.obs_size, env.critic_size,
-                              env.action_size, env.est_size, PPOConfig())
-    params["actor"][-1]["w"] = params["actor"][-1]["w"] * 30.0  # init head is ~0: make actions matter
+    params = nets.init_params(
+        jax.random.PRNGKey(0),
+        env.obs_size,
+        env.critic_size,
+        env.action_size,
+        env.est_size,
+        PPOConfig(),
+    )
+    params["actor"][-1]["w"] = (
+        params["actor"][-1]["w"] * 30.0
+    )  # init head is ~0: make actions matter
     norm = {"actor": nets.norm_init(env.obs_size), "critic": nets.norm_init(env.critic_size)}
     policy = jax.jit(lambda o: nets.actor_forward(params, norm, o)[0])
     reset, step = jax.jit(env.reset), jax.jit(env.step)
 
     def stick(t):  # forward, turn while walking, sideways, stop
-        return np.array([0.4, 0.0, 0.0] if t < 60 else [0.3, 0.0, 0.5] if t < 100
-                        else [0.0, 0.25, 0.0] if t < 140 else [0.0, 0.0, 0.0], np.float32)
+        return np.array(
+            [0.4, 0.0, 0.0]
+            if t < 60
+            else [0.3, 0.0, 0.5]
+            if t < 100
+            else [0.0, 0.25, 0.0]
+            if t < 140
+            else [0.0, 0.0, 0.0],
+            np.float32,
+        )
 
     st = reset(jax.random.PRNGKey(7))
     rt = Runtime(cfg=cfg, params=params, norm=norm)
@@ -550,8 +691,10 @@ def check_runtime_parity():
         err_q = max(err_q, float(np.abs(tg[-1] - np.asarray(nxt.info["q_target"])).max()))
         st = nxt
     assert err_a < 1e-4 and err_q < 1e-4, (err_a, err_q)
-    print(f"runtime parity check ok: {steps} steps (walk, turn, sideways, stop, heading hold), "
-          f"max |action diff| {err_a:.1e}, max |target diff| {err_q:.1e} rad")
+    print(
+        f"runtime parity check ok: {steps} steps (walk, turn, sideways, stop, heading hold), "
+        f"max |action diff| {err_a:.1e}, max |target diff| {err_q:.1e} rad"
+    )
 
 
 def main():

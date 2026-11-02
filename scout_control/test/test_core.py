@@ -1,12 +1,21 @@
 """Unit tests for scout_control.core (no ROS graph needed).
 
-    python -m pytest scout_control/test -q
+python -m pytest scout_control/test -q
 """
 
 import mujoco
 import numpy as np
 
-from scout_control.core import ESTOP, STANDBY, STOPPING, WALK, ChunkPlayer, ModeMachine, imu_to_robot, tilt
+from scout_control.core import (
+    ESTOP,
+    STANDBY,
+    STOPPING,
+    WALK,
+    ChunkPlayer,
+    ModeMachine,
+    imu_to_robot,
+    tilt,
+)
 from scout_rl import constants as C
 
 

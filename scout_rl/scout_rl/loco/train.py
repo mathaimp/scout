@@ -60,10 +60,25 @@ LOG_ROOT, CKPT_ROOT = "logs", "checkpoints"
 
 # metric -> dashboard section ("rew/*" per-term rewards keep their prefix)
 _SECTIONS = {
-    "reward": "env", "done_rate": "env", "trunc_rate": "env", "ends": "env",
-    "track_lin": "env", "level": "env", "value": "ppo", "std": "ppo", "pg": "ppo", "v_loss": "ppo",
-    "entropy": "ppo", "est_loss": "ppo", "bound": "ppo", "kl": "ppo", "clip_frac": "ppo",
-    "loss": "ppo", "grad_norm": "ppo", "lr": "ppo", "sps": "perf",
+    "reward": "env",
+    "done_rate": "env",
+    "trunc_rate": "env",
+    "ends": "env",
+    "track_lin": "env",
+    "level": "env",
+    "value": "ppo",
+    "std": "ppo",
+    "pg": "ppo",
+    "v_loss": "ppo",
+    "entropy": "ppo",
+    "est_loss": "ppo",
+    "bound": "ppo",
+    "kl": "ppo",
+    "clip_frac": "ppo",
+    "loss": "ppo",
+    "grad_norm": "ppo",
+    "lr": "ppo",
+    "sps": "perf",
 }
 
 
@@ -86,8 +101,9 @@ class WandbLogger:
             print(f"wandb: {wandb.run.url}", flush=True)
 
     def log(self, step, metrics):
-        named = {k if "/" in k else f"{_SECTIONS.get(k, 'misc')}/{k}": v
-                 for k, v in metrics.items()}
+        named = {
+            k if "/" in k else f"{_SECTIONS.get(k, 'misc')}/{k}": v for k, v in metrics.items()
+        }
         self._wandb.log(named, step=step)
 
     def finish(self, ok=True):
@@ -97,12 +113,22 @@ class WandbLogger:
 def git_info() -> dict:
     """Commit + branch of the code being trained; dirty = number of changed /
     untracked files (their contents are not recorded: commit before training)."""
+
     def git(*a):
-        return subprocess.run(["git", *a], cwd=os.path.dirname(os.path.abspath(__file__)),
-                              capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(
+            ["git", *a],
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
     try:
-        return {"commit": git("rev-parse", "HEAD"), "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-                "dirty": len(git("status", "--porcelain").splitlines())}
+        return {
+            "commit": git("rev-parse", "HEAD"),
+            "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+            "dirty": len(git("status", "--porcelain").splitlines()),
+        }
     except (OSError, subprocess.CalledProcessError):
         return {"commit": None}
 
@@ -120,17 +146,32 @@ def load_init(path, params, norm):
         raise SystemExit(f"--init {path}: no such checkpoint")
     p_init, n_init, meta = nets.load(path)
     if np.shape(n_init["critic"]["mean"]) != np.shape(norm["critic"]["mean"]):
-        print(f"--init: critic input {np.shape(n_init['critic']['mean'])[0]} -> "
-              f"{np.shape(norm['critic']['mean'])[0]}: fresh critic", flush=True)
-        p_init, n_init = {**p_init, "critic": params["critic"]}, {**n_init, "critic": norm["critic"]}
+        print(
+            f"--init: critic input {np.shape(n_init['critic']['mean'])[0]} -> "
+            f"{np.shape(norm['critic']['mean'])[0]}: fresh critic",
+            flush=True,
+        )
+        p_init, n_init = (
+            {**p_init, "critic": params["critic"]},
+            {**n_init, "critic": norm["critic"]},
+        )
     for what, new, old in (("params", params, p_init), ("norm", norm, n_init)):
-        a, b = jax.tree_util.tree_flatten_with_path(new)[0], jax.tree_util.tree_flatten_with_path(old)[0]
+        a, b = (
+            jax.tree_util.tree_flatten_with_path(new)[0],
+            jax.tree_util.tree_flatten_with_path(old)[0],
+        )
         shapes_new = {jax.tree_util.keystr(k): np.shape(v) for k, v in a}
         shapes_old = {jax.tree_util.keystr(k): np.shape(v) for k, v in b}
         if shapes_new != shapes_old:
-            diff = sorted(k for k in shapes_new.keys() | shapes_old.keys() if shapes_new.get(k) != shapes_old.get(k))
-            raise SystemExit(f"--init {path}: {what} do not match this code's networks, e.g. "
-                             + ", ".join(f"{k} {shapes_old.get(k)} vs {shapes_new.get(k)}" for k in diff[:3]))
+            diff = sorted(
+                k
+                for k in shapes_new.keys() | shapes_old.keys()
+                if shapes_new.get(k) != shapes_old.get(k)
+            )
+            raise SystemExit(
+                f"--init {path}: {what} do not match this code's networks, e.g. "
+                + ", ".join(f"{k} {shapes_old.get(k)} vs {shapes_new.get(k)}" for k in diff[:3])
+            )
     cast = lambda new, old: jax.tree_util.tree_map(lambda x, y: jp.asarray(y, x.dtype), new, old)
     return cast(params, p_init), cast(norm, n_init), meta
 
@@ -143,7 +184,9 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
 
     rng = jax.random.PRNGKey(ppo.seed)
     rng, k_p, k_e = jax.random.split(rng, 3)
-    params = nets.init_params(k_p, env.obs_size, env.critic_size, env.action_size, env.est_size, ppo)
+    params = nets.init_params(
+        k_p, env.obs_size, env.critic_size, env.action_size, env.est_size, ppo
+    )
     norm = {"actor": nets.norm_init(env.obs_size), "critic": nets.norm_init(env.critic_size)}
 
     logdir, ckpt_dir = os.path.join(LOG_ROOT, ppo.name), os.path.join(CKPT_ROOT, ppo.name)
@@ -160,11 +203,16 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
     for d in (logdir, ckpt_dir):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "config.json"), "w") as f:
-            json.dump({"loco": asdict(cfg), "ppo": asdict(ppo), "git": git}, f, indent=1, default=str)
+            json.dump(
+                {"loco": asdict(cfg), "ppo": asdict(ppo), "git": git}, f, indent=1, default=str
+            )
     if git.get("commit"):
         print(f"code: {git['commit'][:7]} ({git['branch']})", flush=True)
         if git["dirty"]:
-            print(f"WARNING: {git['dirty']} uncommitted change(s): config.json records the commit only", flush=True)
+            print(
+                f"WARNING: {git['dirty']} uncommitted change(s): config.json records the commit only",
+                flush=True,
+            )
     tty = sys.stderr.isatty()  # before wandb redirects stderr into a pipe
     logger = WandbLogger(cfg, ppo, logdir, git)
     opt = optax.chain(
@@ -191,11 +239,18 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             value = nets.critic_forward(params, norm, obs["critic"])
             nxt = env_step(state, action)
             tr = {
-                "actor": obs["actor"], "critic": obs["critic"], "est": obs["est"],
-                "action": action, "logp": log_prob(action, mean, log_std), "value": value,
+                "actor": obs["actor"],
+                "critic": obs["critic"],
+                "est": obs["est"],
+                "action": action,
+                "logp": log_prob(action, mean, log_std),
+                "value": value,
                 "mean": mean,
-                "reward": nxt.reward, "done": nxt.done, "trunc": nxt.truncation,
-                "final_critic": nxt.info["final_critic"], "rewards": nxt.info["rewards"],
+                "reward": nxt.reward,
+                "done": nxt.done,
+                "trunc": nxt.truncation,
+                "final_critic": nxt.info["final_critic"],
+                "rewards": nxt.info["rewards"],
                 "cmd": nxt.info["cmd_s"],
             }
             return (nxt, rng), tr
@@ -240,24 +295,44 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
         est_loss = jp.mean(jp.square(est - mb["est"]))
         over = jp.maximum(jp.abs(mean) - ppo.bound_soft, 0.0)
         bound = jp.mean(jp.sum(jp.square(over), -1))
-        loss = (pg + ppo.value_coef * v_loss - ppo.entropy_coef * entropy + ppo.est_coef * est_loss
-                + ppo.bound_coef * bound)
+        loss = (
+            pg
+            + ppo.value_coef * v_loss
+            - ppo.entropy_coef * entropy
+            + ppo.est_coef * est_loss
+            + ppo.bound_coef * bound
+        )
         # exact KL(old || new) for diagonal Gaussians (drives the lr schedule)
         old_ls = mb["log_std"]
-        kl = jp.mean(jp.sum(
-            log_std - old_ls
-            + (jp.exp(2 * old_ls) + jp.square(mb["mean"] - mean)) / (2 * jp.exp(2 * log_std))
-            - 0.5, axis=-1))
-        return loss, {"pg": pg, "v_loss": v_loss, "entropy": entropy, "est_loss": est_loss,
-                      "bound": bound, "kl": kl, "clip_frac": jp.mean(jp.abs(ratio - 1) > ppo.clip)}
+        kl = jp.mean(
+            jp.sum(
+                log_std
+                - old_ls
+                + (jp.exp(2 * old_ls) + jp.square(mb["mean"] - mean)) / (2 * jp.exp(2 * log_std))
+                - 0.5,
+                axis=-1,
+            )
+        )
+        return loss, {
+            "pg": pg,
+            "v_loss": v_loss,
+            "entropy": entropy,
+            "est_loss": est_loss,
+            "bound": bound,
+            "kl": kl,
+            "clip_frac": jp.mean(jp.abs(ratio - 1) > ppo.clip),
+        }
 
     def update(params, opt_state, norm, batch, adv, ret, rng):
-        flat = {k: batch[k].reshape(T * n, *batch[k].shape[2:])
-                for k in ("actor", "critic", "est", "action", "logp", "value", "mean")}
+        flat = {
+            k: batch[k].reshape(T * n, *batch[k].shape[2:])
+            for k in ("actor", "critic", "est", "action", "logp", "value", "mean")
+        }
         flat["adv"], flat["ret"] = adv.reshape(-1), ret.reshape(-1)
         # state-independent std: the rollout's log_std is the pre-update one
         flat["log_std"] = jp.broadcast_to(
-            jp.maximum(params["log_std"], jp.log(0.05)), flat["mean"].shape)
+            jp.maximum(params["log_std"], jp.log(0.05)), flat["mean"].shape
+        )
         mb_size = (T * n) // ppo.minibatches
 
         def epoch(carry, k):
@@ -268,11 +343,16 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
                 # adaptive lr (rsl_rl): shrink on high KL, grow on low
                 inj = opt_state[1]
                 lr = inj.hyperparams["learning_rate"]
-                lr = jp.where(m["kl"] > 2 * ppo.desired_kl, lr / 1.5,
-                     jp.where(m["kl"] < 0.5 * ppo.desired_kl, lr * 1.5, lr))
+                lr = jp.where(
+                    m["kl"] > 2 * ppo.desired_kl,
+                    lr / 1.5,
+                    jp.where(m["kl"] < 0.5 * ppo.desired_kl, lr * 1.5, lr),
+                )
                 lr = jp.clip(lr, ppo.lr_min, ppo.lr_max)
-                opt_state = (opt_state[0], inj._replace(
-                    hyperparams={**inj.hyperparams, "learning_rate": lr}))
+                opt_state = (
+                    opt_state[0],
+                    inj._replace(hyperparams={**inj.hyperparams, "learning_rate": lr}),
+                )
                 upd, opt_state = opt.update(g, opt_state, params)
                 params = optax.apply_updates(params, upd)
                 m["loss"], m["grad_norm"], m["lr"] = loss, optax.global_norm(g), lr
@@ -282,7 +362,8 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             return jax.lax.scan(mb_step, carry, perm.reshape(ppo.minibatches, mb_size))
 
         (params, opt_state), m = jax.lax.scan(
-            epoch, (params, opt_state), jax.random.split(rng, ppo.epochs))
+            epoch, (params, opt_state), jax.random.split(rng, ppo.epochs)
+        )
         return params, opt_state, jax.tree_util.tree_map(jp.mean, m)
 
     @jax.jit
@@ -291,17 +372,21 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
         adv, ret = gae(params, norm, batch, state.obs["critic"])
         rng, k = jax.random.split(rng)
         params, opt_state, m = update(params, opt_state, norm, batch, adv, ret, k)
-        norm = {"actor": nets.norm_update(norm["actor"], batch["actor"]),
-                "critic": nets.norm_update(norm["critic"], batch["critic"])}
+        norm = {
+            "actor": nets.norm_update(norm["actor"], batch["actor"]),
+            "critic": nets.norm_update(norm["critic"], batch["critic"]),
+        }
         ends = jp.maximum(batch["done"], batch["trunc"]).astype(jp.float32)
-        m.update({
-            "reward": jp.mean(batch["reward"]),
-            "done_rate": jp.mean(batch["done"]),
-            "trunc_rate": jp.mean(batch["trunc"]),
-            "value": jp.mean(batch["value"]),
-            "std": jp.mean(jp.exp(params["log_std"])),
-            "ends": jp.sum(ends),
-        })
+        m.update(
+            {
+                "reward": jp.mean(batch["reward"]),
+                "done_rate": jp.mean(batch["done"]),
+                "trunc_rate": jp.mean(batch["trunc"]),
+                "value": jp.mean(batch["value"]),
+                "std": jp.mean(jp.exp(params["log_std"])),
+                "ends": jp.sum(ends),
+            }
+        )
         if env.curriculum:
             m["level"] = jp.mean(state.info["level"].astype(jp.float32))
         w = cfg.rewards
@@ -312,8 +397,11 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
     # ------------------------------------------------------------ loop
     iters = max(ppo.total_steps // (T * n), 1)
     print(f"run {ppo.name} (logs {logdir}, checkpoints {ckpt_dir})", flush=True)
-    print(f"{iters} iterations x {T} steps x {n} envs "
-          f"(obs {env.obs_size}, critic {env.critic_size}, action {env.action_size})", flush=True)
+    print(
+        f"{iters} iterations x {T} steps x {n} envs "
+        f"(obs {env.obs_size}, critic {env.critic_size}, action {env.action_size})",
+        flush=True,
+    )
     print("compiling (a few minutes)...", flush=True)
     t0 = last = time.time()
     ok = False
@@ -326,8 +414,15 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
             params, opt_state, norm, state, rng, m = iteration(params, opt_state, norm, state, rng)
             steps = (it + 1) * T * n
             if bar is None:
-                bar = tqdm(total=iters * T * n, initial=steps, unit="step", unit_scale=True,
-                           mininterval=2.0, dynamic_ncols=True, disable=not tty)
+                bar = tqdm(
+                    total=iters * T * n,
+                    initial=steps,
+                    unit="step",
+                    unit_scale=True,
+                    mininterval=2.0,
+                    dynamic_ncols=True,
+                    disable=not tty,
+                )
             else:
                 bar.update(T * n)
             if it % ppo.log_every == 0 or it == iters - 1:
@@ -338,19 +433,25 @@ def train(cfg: LocoConfig, ppo: PPOConfig):
                 last = now
                 logger.log(steps, m)
                 eta = (iters * T * n - steps) / m["sps"] if m["sps"] else float("nan")
-                tqdm.write(f"it {it:5d}  steps {steps/1e6:7.1f}M  sps {m['sps']:7.0f}  rew {m['reward']:.4f}  "
-                           f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
-                           f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
-                           f"est {m['est_loss']:.4f}  bound {m['bound']:.3f}  "
-                           + (f"level {m['level']:.2f}  " if "level" in m else "") +
-                           f"{100 * steps / (iters * T * n):5.1f}%  ETA {_hms(eta)}")
+                tqdm.write(
+                    f"it {it:5d}  steps {steps / 1e6:7.1f}M  sps {m['sps']:7.0f}  rew {m['reward']:.4f}  "
+                    f"done {m['done_rate']:.4f}  track {m['track_lin']:.3f}  "
+                    f"std {m['std']:.3f}  kl {m['kl']:.4f}  lr {m['lr']:.1e}  v {m['v_loss']:.4f}  "
+                    f"est {m['est_loss']:.4f}  bound {m['bound']:.3f}  "
+                    + (f"level {m['level']:.2f}  " if "level" in m else "")
+                    + f"{100 * steps / (iters * T * n):5.1f}%  ETA {_hms(eta)}"
+                )
                 sys.stdout.flush()  # tqdm.write does not flush (pipes / nohup)
             if (it + 1) % ppo.ckpt_every == 0 or it == iters - 1:
-                nets.save(os.path.join(ckpt_dir, f"ckpt_{steps}.npz"), params, norm,
-                          {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size})
+                nets.save(
+                    os.path.join(ckpt_dir, f"ckpt_{steps}.npz"),
+                    params,
+                    norm,
+                    {"steps": steps, "obs_size": env.obs_size, "action_size": env.action_size},
+                )
         if bar is not None:
             bar.close()
-        print(f"done in {(time.time() - t0)/60:.1f} min", flush=True)
+        print(f"done in {(time.time() - t0) / 60:.1f} min", flush=True)
         ok = True
     finally:
         if bar is not None:
@@ -381,30 +482,47 @@ def run_name(p, name, seed, force):
             raise FileExistsError
         os.makedirs(dirs[0])  # claim it now: a second launch seconds later fails here
     except FileExistsError:
-        p.error(f"run {name} already exists ({' / '.join(dirs)}); pick another --name or pass --force")
+        p.error(
+            f"run {name} already exists ({' / '.join(dirs)}); pick another --name or pass --force"
+        )
     return name
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--name", default="", help="run name, _s<seed> is appended (default loco_<timestamp>)")
+    p.add_argument(
+        "--name", default="", help="run name, _s<seed> is appended (default loco_<timestamp>)"
+    )
     p.add_argument("--steps", type=int, default=PPOConfig.total_steps)
     p.add_argument("--envs", type=int, default=PPOConfig.n_envs)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--wandb-mode", choices=["online", "offline", "disabled"],
-                   default=PPOConfig.wandb_mode)
+    p.add_argument(
+        "--wandb-mode", choices=["online", "offline", "disabled"], default=PPOConfig.wandb_mode
+    )
     p.add_argument("--wandb-project", default=PPOConfig.wandb_project)
     p.add_argument("--wandb-entity", default=PPOConfig.wandb_entity)
-    p.add_argument("--force", action="store_true", help="reuse an existing run name (overwrites its files)")
+    p.add_argument(
+        "--force", action="store_true", help="reuse an existing run name (overwrites its files)"
+    )
     p.add_argument("--init", default="", help="start from this checkpoint's networks + normalizer")
-    p.add_argument("--terrain", action="store_true", help="train on the rough terrain (map seeded with --seed)")
+    p.add_argument(
+        "--terrain", action="store_true", help="train on the rough terrain (map seeded with --seed)"
+    )
     args = p.parse_args()
     if args.init and not os.path.isfile(args.init):
         p.error(f"--init {args.init}: no such checkpoint")
     name = run_name(p, args.name or time.strftime("loco_%Y%m%d_%H%M%S"), args.seed, args.force)
-    ppo = replace(PPOConfig(), name=name, total_steps=args.steps, n_envs=args.envs,
-                  seed=args.seed, init=args.init, wandb_mode=args.wandb_mode,
-                  wandb_project=args.wandb_project, wandb_entity=args.wandb_entity)
+    ppo = replace(
+        PPOConfig(),
+        name=name,
+        total_steps=args.steps,
+        n_envs=args.envs,
+        seed=args.seed,
+        init=args.init,
+        wandb_mode=args.wandb_mode,
+        wandb_project=args.wandb_project,
+        wandb_entity=args.wandb_entity,
+    )
     cfg = LocoConfig()
     if args.terrain:
         from scout_rl.sim.config import TerrainConfig

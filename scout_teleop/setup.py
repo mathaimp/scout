@@ -17,8 +17,6 @@ setup(
     description="Gamepad teleop for Scout: /joy -> /cmd_vel + locomotion mode requests",
     license="BSD",
     entry_points={
-        "console_scripts": [
-            "teleop_node = scout_teleop.teleop_node:main"
-        ],
+        "console_scripts": ["teleop_node = scout_teleop.teleop_node:main"],
     },
 )

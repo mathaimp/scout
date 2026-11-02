@@ -20,7 +20,10 @@ def resolve_ckpt(ckpt: str | None = None) -> str:
     for t in tried:
         if t.is_file():
             return str(t.resolve())
-    raise FileNotFoundError(f"checkpoint {ckpt or DEFAULT_POLICY!r} not found (tried {', '.join(map(str, tried))})")
+    raise FileNotFoundError(
+        f"checkpoint {ckpt or DEFAULT_POLICY!r} not found (tried {', '.join(map(str, tried))})"
+    )
+
 
 # Robot structure
 NUM_JOINTS = 12

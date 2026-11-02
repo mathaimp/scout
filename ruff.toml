@@ -1,0 +1,15 @@
+# Ruff config; see scout_rl/docs/STYLE.md (local) for the rules in prose.
+line-length = 100
+target-version = "py312"
+extend-exclude = ["livox_gz_sim", ".pixi", "scout_rl/checkpoints", "scout_rl/logs"]
+
+[lint]
+# E/F: pycodestyle errors + pyflakes, W: whitespace, I: import order,
+# B: bugbear (likely bugs), UP: modern syntax
+select = ["E", "F", "W", "I", "B", "UP"]
+# comments with numbers/rationale may run over 100; the formatter wraps code
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+# these set env vars / init warp before importing jax, on purpose
+"scout_rl/scout_rl/**/*.py" = ["E402"]

@@ -67,12 +67,26 @@ def _steps(seconds):
     return int(round(seconds / LocoConfig().sim.physics_dt))
 
 
-WEAK = {"voltage": 5.0, "kp_factor": 0.8, "mass_scale": 1.1, "base_mass_delta": 0.2,
-        "action_delay": _steps(0.086), "floor_friction": 0.4, "frictionloss_scale": 1.6,
-        "deadband": np.full(12, 0.012), "joint_offset": _offsets(0.05)}
-SLUGGISH = {"gravity_alpha": _lag(0.030), "imu_delay": _steps(0.010),
-            "gyro_bias": np.array([0.02, -0.02, 0.02]), "imu_tilt": np.array([1.414, 1.414]) * DEG,
-            "compass_wander": 3 * DEG, "compass_noise": 1 * DEG, "compass_jump_rate": 0.05}
+WEAK = {
+    "voltage": 5.0,
+    "kp_factor": 0.8,
+    "mass_scale": 1.1,
+    "base_mass_delta": 0.2,
+    "action_delay": _steps(0.086),
+    "floor_friction": 0.4,
+    "frictionloss_scale": 1.6,
+    "deadband": np.full(12, 0.012),
+    "joint_offset": _offsets(0.05),
+}
+SLUGGISH = {
+    "gravity_alpha": _lag(0.030),
+    "imu_delay": _steps(0.010),
+    "gyro_bias": np.array([0.02, -0.02, 0.02]),
+    "imu_tilt": np.array([1.414, 1.414]) * DEG,
+    "compass_wander": 3 * DEG,
+    "compass_noise": 1 * DEG,
+    "compass_jump_rate": 0.05,
+}
 
 
 def _one_weak(joint, strength):  # one servo weakened, the other 11 healthy
@@ -91,64 +105,150 @@ def _sweep(key, values, fmt, f=lambda v: v):
 
 # group: scenarios [(label, overrides)], commands, static config tweaks
 GROUPS = {
-    "A1": dict(desc="latency (command -> servo)", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("action_delay", [0, 20, 40, 66, 76, 86, 100, 120, 150], "{} ms",
-                        lambda ms: _steps(ms * MS))),
-    "A2": dict(desc="servo strength / friction", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("voltage", [5.0, 4.5, 4.0], "{} V")
-               + _sweep("kp_factor", [0.6, 0.8, 1.2, 1.4], "stiff x{}")
-               + _sweep("frictionloss_scale", [1.6, 2.5], "gear fric x{}")),
-    "A3": dict(desc="body mass / COM", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("mass_scale", [1.1, 1.2, 1.3], "mass x{}")
-               + _sweep("base_mass_delta", [0.2, 0.5], "payload +{} kg")
-               + [("COM +3cm x", {"com_shift": np.array([0.03, 0, 0])}),
-                  ("COM -3cm x", {"com_shift": np.array([-0.03, 0, 0])}),
-                  ("COM +3cm y", {"com_shift": np.array([0, 0.03, 0])})]),
-    "A4": dict(desc="floor friction", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("floor_friction", [1.5, 0.4, 0.3, 0.25, 0.2], "mu {}")),
-    "A5": dict(desc="servo calibration / deadband", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("joint_offset", [2.9, 5.0, 7.0], "offset ±{}°", lambda d: _offsets(d * DEG))
-               + _sweep("deadband", [0.69, 1.0, 1.5, 2.0], "deadband {}°", lambda d: np.full(12, d * DEG))),
-    "A6": dict(desc="IMU errors", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("gyro_bias", [0.02, 0.05], "gyro bias {}", lambda b: np.array([b, -b, b]))
-               + _sweep("imu_tilt", [2, 5], "mount tilt {}°", lambda d: np.array([d, d]) * DEG / np.sqrt(2))
-               + _sweep("gravity_alpha", [30, 60], "grav lag {} ms", lambda ms: _lag(ms * MS))
-               + _sweep("imu_delay", [10, 20], "imu delay {} ms", lambda ms: _steps(ms * MS))),
+    "A1": dict(
+        desc="latency (command -> servo)",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep(
+            "action_delay",
+            [0, 20, 40, 66, 76, 86, 100, 120, 150],
+            "{} ms",
+            lambda ms: _steps(ms * MS),
+        ),
+    ),
+    "A2": dict(
+        desc="servo strength / friction",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("voltage", [5.0, 4.5, 4.0], "{} V")
+        + _sweep("kp_factor", [0.6, 0.8, 1.2, 1.4], "stiff x{}")
+        + _sweep("frictionloss_scale", [1.6, 2.5], "gear fric x{}"),
+    ),
+    "A3": dict(
+        desc="body mass / COM",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("mass_scale", [1.1, 1.2, 1.3], "mass x{}")
+        + _sweep("base_mass_delta", [0.2, 0.5], "payload +{} kg")
+        + [
+            ("COM +3cm x", {"com_shift": np.array([0.03, 0, 0])}),
+            ("COM -3cm x", {"com_shift": np.array([-0.03, 0, 0])}),
+            ("COM +3cm y", {"com_shift": np.array([0, 0.03, 0])}),
+        ],
+    ),
+    "A4": dict(
+        desc="floor friction",
+        cmds=A_CMDS,
+        scen=[("nominal", {})] + _sweep("floor_friction", [1.5, 0.4, 0.3, 0.25, 0.2], "mu {}"),
+    ),
+    "A5": dict(
+        desc="servo calibration / deadband",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("joint_offset", [2.9, 5.0, 7.0], "offset ±{}°", lambda d: _offsets(d * DEG))
+        + _sweep("deadband", [0.69, 1.0, 1.5, 2.0], "deadband {}°", lambda d: np.full(12, d * DEG)),
+    ),
+    "A6": dict(
+        desc="IMU errors",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("gyro_bias", [0.02, 0.05], "gyro bias {}", lambda b: np.array([b, -b, b]))
+        + _sweep(
+            "imu_tilt", [2, 5], "mount tilt {}°", lambda d: np.array([d, d]) * DEG / np.sqrt(2)
+        )
+        + _sweep("gravity_alpha", [30, 60], "grav lag {} ms", lambda ms: _lag(ms * MS))
+        + _sweep("imu_delay", [10, 20], "imu delay {} ms", lambda ms: _steps(ms * MS)),
+    ),
     "A6b": dict(desc="IMU noise x2.5 (static)", cmds=A_CMDS, scen=[("noise x2.5", {})], noise=2.5),
-    "A7": dict(desc="compass (heading hold)", cmds=HOLD_CMDS, scen=[("nominal", {})]
-               + _sweep("compass_wander", [3, 6], "wander {}°", lambda d: d * DEG)
-               + _sweep("compass_jump_rate", [0.05, 0.2], "jumps {}/s")),
-    "B": dict(desc="corners of the training box (pushes on)", cmds=A_CMDS, pushes=0.3,
-              scen=[("nominal", {}), ("weak robot", WEAK), ("sluggish IMU", SLUGGISH),
-                    ("weak + sluggish", {**WEAK, **SLUGGISH}),
-                    ("strong & fast", {"voltage": 7.4, "kp_factor": 1.2, "action_delay": _steps(0.066)})]),
-    "D1": dict(desc="one weak / failing servo", cmds=A_CMDS, scen=[("nominal", {})] + [
-        (f"{name} {'limp' if s == 0 else f'{int(s * 100)}%'}", _one_weak(j, s))
-        for name, j in WEAK_JOINTS.items() for s in (0.7, 0.5, 0.3, 0.0)]),
-    "D2": dict(desc="delay jitter / dropped command packets", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("delay_jitter", [10, 20, 40], "jitter +0-{} ms", lambda ms: _steps(ms * MS))
-               + _sweep("drop_prob", [0.05, 0.10, 0.20], "drops {:.0%}")
-               + [("jitter 20 ms + drops 10%", {"delay_jitter": _steps(0.020), "drop_prob": 0.10}),
-                  ("jitter 40 ms + drops 20%", {"delay_jitter": _steps(0.040), "drop_prob": 0.20})]),
-    "D3": dict(desc="voltage sag under load", cmds=A_CMDS, scen=[("nominal", {})]
-               + _sweep("voltage_sag", [0.5, 1.0, 1.5, 2.0], "sag {} V @7.4")
-               + [("6.0 V + sag 1.0", {"voltage": 6.0, "voltage_sag": 1.0}),
-                  ("6.0 V + sag 1.5", {"voltage": 6.0, "voltage_sag": 1.5}),
-                  ("5.0 V + sag 1.0", {"voltage": 5.0, "voltage_sag": 1.0})]),
-    "D4": dict(desc="foot contact softness x floor friction", cmds=A_CMDS, scen=[("nominal", {})]
-               + [(f"{'soft' if s < 1 else 'hard'} x{s} mu {mu}", {"foot_contact_scale": s, "floor_friction": mu})
-                  for mu in (1.0, 1.5) for s in (0.25, 0.5, 2.0, 4.0)]
-               + [("authored mu 1.5", {"floor_friction": 1.5})]),
-    "C": dict(desc="command extremes (60 s, training DR + pushes)", schedule=True, pushes=0.3,
-              seconds=60.0, window=1.0),
+    "A7": dict(
+        desc="compass (heading hold)",
+        cmds=HOLD_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("compass_wander", [3, 6], "wander {}°", lambda d: d * DEG)
+        + _sweep("compass_jump_rate", [0.05, 0.2], "jumps {}/s"),
+    ),
+    "B": dict(
+        desc="corners of the training box (pushes on)",
+        cmds=A_CMDS,
+        pushes=0.3,
+        scen=[
+            ("nominal", {}),
+            ("weak robot", WEAK),
+            ("sluggish IMU", SLUGGISH),
+            ("weak + sluggish", {**WEAK, **SLUGGISH}),
+            ("strong & fast", {"voltage": 7.4, "kp_factor": 1.2, "action_delay": _steps(0.066)}),
+        ],
+    ),
+    "D1": dict(
+        desc="one weak / failing servo",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + [
+            (f"{name} {'limp' if s == 0 else f'{int(s * 100)}%'}", _one_weak(j, s))
+            for name, j in WEAK_JOINTS.items()
+            for s in (0.7, 0.5, 0.3, 0.0)
+        ],
+    ),
+    "D2": dict(
+        desc="delay jitter / dropped command packets",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("delay_jitter", [10, 20, 40], "jitter +0-{} ms", lambda ms: _steps(ms * MS))
+        + _sweep("drop_prob", [0.05, 0.10, 0.20], "drops {:.0%}")
+        + [
+            ("jitter 20 ms + drops 10%", {"delay_jitter": _steps(0.020), "drop_prob": 0.10}),
+            ("jitter 40 ms + drops 20%", {"delay_jitter": _steps(0.040), "drop_prob": 0.20}),
+        ],
+    ),
+    "D3": dict(
+        desc="voltage sag under load",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + _sweep("voltage_sag", [0.5, 1.0, 1.5, 2.0], "sag {} V @7.4")
+        + [
+            ("6.0 V + sag 1.0", {"voltage": 6.0, "voltage_sag": 1.0}),
+            ("6.0 V + sag 1.5", {"voltage": 6.0, "voltage_sag": 1.5}),
+            ("5.0 V + sag 1.0", {"voltage": 5.0, "voltage_sag": 1.0}),
+        ],
+    ),
+    "D4": dict(
+        desc="foot contact softness x floor friction",
+        cmds=A_CMDS,
+        scen=[("nominal", {})]
+        + [
+            (
+                f"{'soft' if s < 1 else 'hard'} x{s} mu {mu}",
+                {"foot_contact_scale": s, "floor_friction": mu},
+            )
+            for mu in (1.0, 1.5)
+            for s in (0.25, 0.5, 2.0, 4.0)
+        ]
+        + [("authored mu 1.5", {"floor_friction": 1.5})],
+    ),
+    "C": dict(
+        desc="command extremes (60 s, training DR + pushes)",
+        schedule=True,
+        pushes=0.3,
+        seconds=60.0,
+        window=1.0,
+    ),
 }
 for v in (0.5, 0.25):  # command shaping variants (absolute ramp_v m/s^2; ramp_wz = 2x)
     GROUPS[f"C_ramp{v}"] = dict(GROUPS["C"], desc=f"command extremes, ramp {v} m/s^2", ramp=v)
 for v in (0.3, 0.5, 0.8, 1.0):  # push magnitude is static config -> one group each
-    GROUPS[f"A8_{v}"] = dict(desc=f"pushes ±{v} m/s", cmds=A_CMDS, scen=[(f"push {v}", {})], pushes=v)
+    GROUPS[f"A8_{v}"] = dict(
+        desc=f"pushes ±{v} m/s", cmds=A_CMDS, scen=[(f"push {v}", {})], pushes=v
+    )
 
-C_SCHEDULES = ["reversal ±", "stop-go 1s", "fwd.6+yaw.8", "left.3+yaw.8", "fwd.6+left.3",
-               "twitchy 0.2s", "straight 60s hdg"]
+C_SCHEDULES = [
+    "reversal ±",
+    "stop-go 1s",
+    "fwd.6+yaw.8",
+    "left.3+yaw.8",
+    "fwd.6+left.3",
+    "twitchy 0.2s",
+    "straight 60s hdg",
+]
 
 
 # ------------------------------------------------------------------ build
@@ -163,12 +263,19 @@ def group_config(g):
         return replace(cfg, sim=sim, episode_s=g["seconds"] + 10.0)
     # A/B: domain pinned per env every step; widen the delay ranges only so
     # the ring buffers can hold the largest swept latency
-    dom = replace(sim.domain, action_delay_range_s=(0.066, 0.150),
-                  imu_delay_range_s=(0.0, 0.020), push_vel_range=g.get("pushes", 0.3))
+    dom = replace(
+        sim.domain,
+        action_delay_range_s=(0.066, 0.150),
+        imu_delay_range_s=(0.0, 0.020),
+        push_vel_range=g.get("pushes", 0.3),
+    )
     imu = sim.imu
     if "noise" in g:
-        imu = replace(imu, gyro_noise=imu.gyro_noise * g["noise"],
-                      gravity_noise=imu.gravity_noise * g["noise"])
+        imu = replace(
+            imu,
+            gyro_noise=imu.gyro_noise * g["noise"],
+            gravity_noise=imu.gravity_noise * g["noise"],
+        )
     sim = replace(sim, randomize=True, pushes="pushes" in g, domain=dom, imu=imu)
     return replace(cfg, sim=sim)
 
@@ -210,13 +317,22 @@ def build_schedule(g, cfg, per):
             s = np.stack([col, 0 * t, 0 * t], -1)[:, None].repeat(per, 1)
         elif name == "twitchy 0.2s":  # new random command every 0.2 s, per env
             k = int(round(0.2 / dt))
-            draws = np.stack([rng.uniform(*c.vx_range, (steps // k + 1, per)),
-                              rng.uniform(*c.vy_range, (steps // k + 1, per)),
-                              rng.uniform(*c.wz_range, (steps // k + 1, per))], -1)
+            draws = np.stack(
+                [
+                    rng.uniform(*c.vx_range, (steps // k + 1, per)),
+                    rng.uniform(*c.vy_range, (steps // k + 1, per)),
+                    rng.uniform(*c.wz_range, (steps // k + 1, per)),
+                ],
+                -1,
+            )
             s = np.repeat(draws, k, axis=0)[:steps]
         else:
-            const = {"fwd.6+yaw.8": [0.6, 0, 0.8], "left.3+yaw.8": [0, 0.3, 0.8],
-                     "fwd.6+left.3": [0.6, 0.3, 0], "straight 60s hdg": [0.5, 0, 0]}[name]
+            const = {
+                "fwd.6+yaw.8": [0.6, 0, 0.8],
+                "left.3+yaw.8": [0, 0.3, 0.8],
+                "fwd.6+left.3": [0.6, 0.3, 0],
+                "straight 60s hdg": [0.5, 0, 0],
+            }[name]
             s = np.broadcast_to(np.array(const, np.float32), (steps, per, 3))
         sched.append(s)
         labels += [name] * per
@@ -235,30 +351,53 @@ def aggregate(rows, scen_names):
         stand = [r for r in rs if r["cmd"].endswith("stand")]
         nm = lambda key, sub: float(np.nanmean([r[key] for r in sub])) if sub else float("nan")
         hdg = [r for r in rs if "hdg" in r["cmd"]]
-        out.append(dict(
-            scenario=s, fall=nm("fall", rs), t_fall=nm("t_fall", rs) if any(
-                not np.isnan(r["t_fall"]) for r in rs) else float("nan"),
-            track=nm("track", [r for r in walk if not np.isnan(r["track"])]),
-            yaw_hold=nm("yaw", hdg), err_lin=nm("err_lin", walk), err_wz=nm("err_wz", walk),
-            err_raw_lin=nm("err_raw_lin", walk), err_raw_wz=nm("err_raw_wz", walk),
-            qacc=nm("qacc", walk), rp=nm("rp", walk), vz=nm("vz", walk), slip=nm("slip", walk),
-            stand_rp=nm("rp", stand),
-        ))
+        out.append(
+            dict(
+                scenario=s,
+                fall=nm("fall", rs),
+                t_fall=nm("t_fall", rs)
+                if any(not np.isnan(r["t_fall"]) for r in rs)
+                else float("nan"),
+                track=nm("track", [r for r in walk if not np.isnan(r["track"])]),
+                yaw_hold=nm("yaw", hdg),
+                err_lin=nm("err_lin", walk),
+                err_wz=nm("err_wz", walk),
+                err_raw_lin=nm("err_raw_lin", walk),
+                err_raw_wz=nm("err_raw_wz", walk),
+                qacc=nm("qacc", walk),
+                rp=nm("rp", walk),
+                vz=nm("vz", walk),
+                slip=nm("slip", walk),
+                stand_rp=nm("rp", stand),
+            )
+        )
     return out
 
 
-COLS = [("fall", "fall%", "{:5.1f}"), ("t_fall", "t_fall", "{:5.1f}"), ("track", "track", "{:5.2f}"),
-        ("yaw_hold", "hdg°", "{:5.1f}"), ("err_lin", "e_lin", "{:5.2f}"), ("err_wz", "e_wz", "{:5.2f}"),
-        ("err_raw_lin", "eraw_lin", "{:5.2f}"), ("err_raw_wz", "eraw_wz", "{:5.2f}"),
-        ("rp", "rp", "{:5.2f}"), ("qacc", "qacc", "{:5.0f}"), ("slip", "slip", "{:5.3f}"),
-        ("stand_rp", "standrp", "{:5.3f}")]
+COLS = [
+    ("fall", "fall%", "{:5.1f}"),
+    ("t_fall", "t_fall", "{:5.1f}"),
+    ("track", "track", "{:5.2f}"),
+    ("yaw_hold", "hdg°", "{:5.1f}"),
+    ("err_lin", "e_lin", "{:5.2f}"),
+    ("err_wz", "e_wz", "{:5.2f}"),
+    ("err_raw_lin", "eraw_lin", "{:5.2f}"),
+    ("err_raw_wz", "eraw_wz", "{:5.2f}"),
+    ("rp", "rp", "{:5.2f}"),
+    ("qacc", "qacc", "{:5.0f}"),
+    ("slip", "slip", "{:5.3f}"),
+    ("stand_rp", "standrp", "{:5.3f}"),
+]
 
 
 def table(name, desc, pol, gen):
     """Markdown table, each cell 'policy / generator'."""
-    lines = [f"### {name} — {desc}", "",
-             "| scenario | " + " | ".join(h for _, h, _ in COLS) + " |",
-             "|---|" + "---|" * len(COLS)]
+    lines = [
+        f"### {name} — {desc}",
+        "",
+        "| scenario | " + " | ".join(h for _, h, _ in COLS) + " |",
+        "|---|" + "---|" * len(COLS),
+    ]
     for p, g in zip(pol, gen):
         cells = []
         for k, _, f in COLS:
@@ -342,17 +481,35 @@ def main():
         return
     for gname in groups:  # one subprocess per group (GPU memory)
         print(f"=== group {gname}: {GROUPS[gname]['desc']}", flush=True)
-        r = subprocess.run([sys.executable, "-m", "scout_rl.loco.stress", "--ckpt", args.ckpt,
-                            "--groups", gname, "--per", str(args.per), "--outdir", outdir, "--_one"])
+        r = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "scout_rl.loco.stress",
+                "--ckpt",
+                args.ckpt,
+                "--groups",
+                gname,
+                "--per",
+                str(args.per),
+                "--outdir",
+                outdir,
+                "--_one",
+            ]
+        )
         if r.returncode != 0:
             print(f"group {gname} FAILED (exit {r.returncode})", flush=True)
     # summary of everything present in outdir (partial reruns update it)
-    parts = [f"# Stress test — `{args.ckpt}`", "",
-             "Each cell: **policy / generator** (zero action). fall% = episodes that fell; "
-             "t_fall = mean time of falls (s); track = achieved/commanded (constant commands); "
-             "hdg° = heading drift with heading hold; e_lin/e_wz = RMS tracking error vs the "
-             "applied command; rp = roll/pitch rate RMS (rad/s); qacc = joint accel RMS; "
-             "standrp = roll/pitch rate while standing.", ""]
+    parts = [
+        f"# Stress test — `{args.ckpt}`",
+        "",
+        "Each cell: **policy / generator** (zero action). fall% = episodes that fell; "
+        "t_fall = mean time of falls (s); track = achieved/commanded (constant commands); "
+        "hdg° = heading drift with heading hold; e_lin/e_wz = RMS tracking error vs the "
+        "applied command; rp = roll/pitch rate RMS (rad/s); qacc = joint accel RMS; "
+        "standrp = roll/pitch rate while standing.",
+        "",
+    ]
     for gname in GROUPS:
         f = os.path.join(outdir, f"{gname}.md")
         if os.path.exists(f):

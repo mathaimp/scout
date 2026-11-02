@@ -28,8 +28,9 @@ from scout_rl.loco.controller import Controller
 
 
 class Runtime:
-    def __init__(self, ckpt: str | None = None, cfg: LocoConfig | None = None,
-                 params=None, norm=None):
+    def __init__(
+        self, ckpt: str | None = None, cfg: LocoConfig | None = None, params=None, norm=None
+    ):
         """Policy from `ckpt` (with the gait it was trained with; relative paths
         and the default as in constants.resolve_ckpt), or from (params, norm)
         directly (tests)."""
@@ -70,8 +71,13 @@ class Runtime:
         # observe() needs last period's command output; at reset it is the
         # standing state, and the first tick skips it anyway (fresh=True)
         s = self.state
-        self.out = {"cmd_s": s["cmd_s"], "phi": s["phi"], "f": f32(self.cfg.gait.f0),
-                    "last_action": s["last_action"], "q_target": s["q_target"]}
+        self.out = {
+            "cmd_s": s["cmd_s"],
+            "phi": s["phi"],
+            "f": f32(self.cfg.gait.f0),
+            "last_action": s["last_action"],
+            "q_target": s["q_target"],
+        }
         self._fresh = True
         self._hold = None
 
@@ -83,8 +89,15 @@ class Runtime:
             self.state = {**self.state, "heading": f32(yaw)}
         self._hold = bool(hold)
         self.state, out, targets, self.action = self._tick(
-            self.state, self.out, f32(gyro), f32(grav), f32(yaw), f32(cmd),
-            jp.asarray(bool(hold)), jp.asarray(self._fresh))
+            self.state,
+            self.out,
+            f32(gyro),
+            f32(grav),
+            f32(yaw),
+            f32(cmd),
+            jp.asarray(bool(hold)),
+            jp.asarray(self._fresh),
+        )
         self.out = {k: out[k] for k in ("cmd_s", "phi", "f", "last_action", "q_target")}
         self._fresh = False
         return np.asarray(targets)

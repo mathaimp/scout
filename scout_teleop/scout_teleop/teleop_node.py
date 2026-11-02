@@ -29,9 +29,21 @@ from scout_rl.loco.joystick import SCALES, stick_command
 class TeleopNode(Node):
     def __init__(self):
         super().__init__("teleop_node")
-        p = {"rate": 50.0, "joy_timeout": 0.5, "heading_hold": True,
-             "axis_lx": 0, "axis_ly": 1, "axis_rx": 3,
-             "btn_a": 0, "btn_b": 1, "btn_x": 2, "btn_y": 3, "btn_lb": 4, "btn_rb": 5, "btn_start": 7}
+        p = {
+            "rate": 50.0,
+            "joy_timeout": 0.5,
+            "heading_hold": True,
+            "axis_lx": 0,
+            "axis_ly": 1,
+            "axis_rx": 3,
+            "btn_a": 0,
+            "btn_b": 1,
+            "btn_x": 2,
+            "btn_y": 3,
+            "btn_lb": 4,
+            "btn_rb": 5,
+            "btn_start": 7,
+        }
         for k, v in p.items():
             self.declare_parameter(k, v)
         self.p = {k: self.get_parameter(k).value for k in p}
@@ -47,7 +59,9 @@ class TeleopNode(Node):
         self.pub_mode = self.create_publisher(LocoMode, "loco/mode_request", 10)
         self.create_subscription(Joy, "joy", self.on_joy, 1)
         self.create_timer(1.0 / float(self.p["rate"]), self.tick)
-        self.get_logger().info("teleop: A walk, B stand, X e-stop, Start standby, Y heading hold, LB/RB speed")
+        self.get_logger().info(
+            "teleop: A walk, B stand, X e-stop, Start standby, Y heading hold, LB/RB speed"
+        )
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -61,7 +75,10 @@ class TeleopNode(Node):
 
     def on_joy(self, msg: Joy):
         self.joy, self.t_joy = msg, self.now()
-        pressed = {n: self.button(msg, n) for n in ("btn_a", "btn_x", "btn_y", "btn_lb", "btn_rb", "btn_start")}
+        pressed = {
+            n: self.button(msg, n)
+            for n in ("btn_a", "btn_x", "btn_y", "btn_lb", "btn_rb", "btn_start")
+        }
         prev = self.prev_buttons or {n: False for n in pressed}
         edge = {n: pressed[n] and not prev[n] for n in pressed}
         self.prev_buttons = pressed
@@ -77,7 +94,9 @@ class TeleopNode(Node):
             self.request(LocoMode.KEEP)
             self.get_logger().info(f"heading hold {'on' if self.heading_hold else 'off'}")
         if edge["btn_lb"] or edge["btn_rb"]:
-            self.scale_i = int(np.clip(self.scale_i + (1 if edge["btn_rb"] else -1), 0, len(SCALES) - 1))
+            self.scale_i = int(
+                np.clip(self.scale_i + (1 if edge["btn_rb"] else -1), 0, len(SCALES) - 1)
+            )
             self.get_logger().info(f"speed scale {SCALES[self.scale_i]:.0%}")
 
     def tick(self):
@@ -89,8 +108,13 @@ class TeleopNode(Node):
         if self.button(self.joy, "btn_b"):
             cmd = np.zeros(3)
         else:  # joy: up/left = +1; stick_command expects GLFW signs (up/left = -1)
-            cmd = stick_command(-get(self.p["axis_lx"]), -get(self.p["axis_ly"]), -get(self.p["axis_rx"]),
-                                SCALES[self.scale_i], *self.lim)
+            cmd = stick_command(
+                -get(self.p["axis_lx"]),
+                -get(self.p["axis_ly"]),
+                -get(self.p["axis_rx"]),
+                SCALES[self.scale_i],
+                *self.lim,
+            )
         msg = Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = (float(v) for v in cmd)
         self.pub_cmd.publish(msg)

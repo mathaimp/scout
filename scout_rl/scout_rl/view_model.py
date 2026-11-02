@@ -25,10 +25,21 @@ from scout_rl.loco.play import _preload_nix_gl
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--collision", action="store_true", help="also show the box collision geoms (group 3)")
+    p.add_argument(
+        "--collision", action="store_true", help="also show the box collision geoms (group 3)"
+    )
     p.add_argument("--height", type=float, default=0.35, help="base height above the ground (m)")
-    p.add_argument("--terrain", action="store_true", help="the training terrain (sim/terrain.py) instead of the plane")
-    p.add_argument("--level", type=int, default=None, help="difficulty row to hover over with --terrain (default: top)")
+    p.add_argument(
+        "--terrain",
+        action="store_true",
+        help="the training terrain (sim/terrain.py) instead of the plane",
+    )
+    p.add_argument(
+        "--level",
+        type=int,
+        default=None,
+        help="difficulty row to hover over with --terrain (default: top)",
+    )
     args = p.parse_args()
 
     os.environ.pop("WAYLAND_DISPLAY", None)
@@ -46,7 +57,9 @@ def main():
         level = cfg.levels - 1 if args.level is None else args.level
         k = np.flatnonzero(terrain.tiles["level"] == level)[0]
         (x, y), ground = terrain.tiles["centre"][k], terrain.tiles["ground"][k]
-        print(f"level {level} tile at ({x:.1f}, {y:.1f}); {cfg.levels} levels x {cfg.copies} tiles of {cfg.tile} m")
+        print(
+            f"level {level} tile at ({x:.1f}, {y:.1f}); {cfg.levels} levels x {cfg.copies} tiles of {cfg.tile} m"
+        )
     else:
         m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
     d = mujoco.MjData(m)

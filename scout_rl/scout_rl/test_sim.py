@@ -84,7 +84,9 @@ def check_foot_geoms():
         assert 0 < m.mesh_graph[m.mesh_graphadr[mid]] <= 32, (g, "hull vertices")
     sole = sole_depths(m)
     assert np.all((sole > 0.015) & (sole < 0.018)), sole
-    print(f"foot geom check ok: convex hulls, sole depth below site {np.round(sole * 1000, 1)} mm (FL FR BL BR)")
+    print(
+        f"foot geom check ok: convex hulls, sole depth below site {np.round(sole * 1000, 1)} mm (FL FR BL BR)"
+    )
 
 
 # ---------------------------------------------------------------- servo
@@ -129,15 +131,27 @@ def check_servo_law():
     assert float(t[0]) == 0.0, t
     # per-joint stall (weak / limp servo): each joint saturates at its own limit
     stall = 3.0 * jp.array([1.0, 0.5, 0.0])
-    t = servo_fn.servo_torque(jp.full(3, 0.5), jp.zeros(3), kp=40.0, stall=stall, deadband=0.0,
-                              offset=jp.zeros(3), lower=jp.full(3, -1.0), upper=jp.full(3, 1.0))
+    t = servo_fn.servo_torque(
+        jp.full(3, 0.5),
+        jp.zeros(3),
+        kp=40.0,
+        stall=stall,
+        deadband=0.0,
+        offset=jp.zeros(3),
+        lower=jp.full(3, -1.0),
+        upper=jp.full(3, 1.0),
+    )
     assert jp.allclose(t, jp.array([3.0, 1.5, 0.0])), t
     # voltage sag: proportional to the mean fraction of stall used, clipped to [0, 1]
     st3 = jp.full(3, 3.0)
     assert np.isclose(float(servo_fn.sagged_voltage(7.4, 1.0, jp.zeros(3), st3)), 7.4)
-    assert np.isclose(float(servo_fn.sagged_voltage(7.4, 1.0, jp.array([3.0, -1.5, 0.0]), st3)), 6.9)
+    assert np.isclose(
+        float(servo_fn.sagged_voltage(7.4, 1.0, jp.array([3.0, -1.5, 0.0]), st3)), 6.9
+    )
     assert np.isclose(float(servo_fn.sagged_voltage(7.4, 1.0, jp.full(3, 9.0), st3)), 6.4)
-    print("servo law check ok: deadband, saturation, offset, joint-stop clip, per-joint strength, sag")
+    print(
+        "servo law check ok: deadband, saturation, offset, joint-stop clip, per-joint strength, sag"
+    )
 
 
 def check_servo_speed_cpu():
@@ -168,10 +182,18 @@ def check_servo_speed_cpu():
         while d.qpos[7 + j] < q0 + np.radians(59) and t < 1.0:
             d.qpos[:7] = [0, 0, 1.0, 1, 0, 0, 0]
             d.qvel[:6] = 0.0
-            d.ctrl[:] = np.asarray(servo_fn.servo_torque(
-                target, d.qpos[7:], servo.kp, servo.stall_torque,
-                0.0, np.zeros(12), lo, hi,
-            ))
+            d.ctrl[:] = np.asarray(
+                servo_fn.servo_torque(
+                    target,
+                    d.qpos[7:],
+                    servo.kp,
+                    servo.stall_torque,
+                    0.0,
+                    np.zeros(12),
+                    lo,
+                    hi,
+                )
+            )
             mujoco.mj_step(m, d)
             t += cfg.physics_dt
             vmax = max(vmax, d.qvel[6 + j])
@@ -179,8 +201,10 @@ def check_servo_speed_cpu():
         assert vmax <= 1.02 * servo.no_load_speed, (v, vmax)
         assert t_sheet <= t <= 1.5 * t_sheet, (v, t, t_sheet)
     for v, t, ts, vm, vn in rows:
-        print(f"  {v:.1f} V: 60° in {t*1000:.0f} ms (datasheet {ts*1000:.0f}), "
-              f"peak {vm:.2f} rad/s (no-load {vn:.2f})")
+        print(
+            f"  {v:.1f} V: 60° in {t * 1000:.0f} ms (datasheet {ts * 1000:.0f}), "
+            f"peak {vm:.2f} rad/s (no-load {vn:.2f})"
+        )
     print("servo speed check ok")
 
 
@@ -189,14 +213,18 @@ def check_voltage_extrapolation():
     # extends linearly (stress tests only); above 7.4 V it is clipped
     s = SimConfig().servo
     for v, tau, w in ((5.0, 2.84, 8.06), (6.0, 3.14, 8.73), (7.4, 3.43, 9.52)):
-        assert np.isclose(float(s.stall_torque_at(v)), tau) and np.isclose(float(s.no_load_speed_at(v)), w)
+        assert np.isclose(float(s.stall_torque_at(v)), tau) and np.isclose(
+            float(s.no_load_speed_at(v)), w
+        )
     slope = (3.14 - 2.84) / 1.0
     assert np.isclose(float(s.stall_torque_at(4.5)), 2.84 - 0.5 * slope)
     assert float(s.no_load_speed_at(4.0)) < float(s.no_load_speed_at(4.5)) < 8.06
     assert np.isclose(float(s.stall_torque_at(3.0)), float(s.stall_torque_at(4.0)))  # V_MIN clip
     assert np.isclose(float(s.stall_torque_at(9.0)), 3.43)
-    print(f"voltage extrapolation check ok: 4.5 V -> {float(s.stall_torque_at(4.5)):.2f} N·m, "
-          f"{float(s.no_load_speed_at(4.5)):.2f} rad/s")
+    print(
+        f"voltage extrapolation check ok: 4.5 V -> {float(s.stall_torque_at(4.5)):.2f} N·m, "
+        f"{float(s.no_load_speed_at(4.5)):.2f} rad/s"
+    )
 
 
 # ---------------------------------------------------------------- imu
@@ -210,15 +238,24 @@ def check_imu_model():
     _, gf2 = imu_fn.update(buf, g_true, w_true, jp.array([0.0, 1.0, 0.0]), 0.25)
     assert jp.allclose(gf2, jp.array([0.0, 0.25, -0.75]))
     # delay: newest sample at 0, old one at 1
-    gyro0, grav0 = imu_fn.read(buf, jp.array(0), jp.eye(3), jp.zeros(3),
-                               jax.random.PRNGKey(0), 0.0, 0.0)
-    gyro1, grav1 = imu_fn.read(buf, jp.array(1), jp.eye(3), jp.zeros(3),
-                               jax.random.PRNGKey(0), 0.0, 0.0)
+    gyro0, grav0 = imu_fn.read(
+        buf, jp.array(0), jp.eye(3), jp.zeros(3), jax.random.PRNGKey(0), 0.0, 0.0
+    )
+    gyro1, grav1 = imu_fn.read(
+        buf, jp.array(1), jp.eye(3), jp.zeros(3), jax.random.PRNGKey(0), 0.0, 0.0
+    )
     assert jp.allclose(grav0, jp.array([0.0, 1.0, 0.0])) and jp.allclose(grav1, g_true)
     # bias + tilt: a 0.1 rad roll mount error shows up in level gravity
     tilt = imu_fn.tilt_matrix(0.1, 0.0)
-    g, gr = imu_fn.read(imu_fn.init_buffer(w_true, g_true, 0), jp.array(0), tilt,
-                        jp.full(3, 0.01), jax.random.PRNGKey(0), 0.0, 0.0)
+    g, gr = imu_fn.read(
+        imu_fn.init_buffer(w_true, g_true, 0),
+        jp.array(0),
+        tilt,
+        jp.full(3, 0.01),
+        jax.random.PRNGKey(0),
+        0.0,
+        0.0,
+    )
     assert jp.allclose(g, tilt @ w_true + 0.01, atol=1e-6)
     assert np.isclose(float(jp.arctan2(-gr[1], -gr[2])), -0.1, atol=1e-5), gr
     assert np.isclose(float(jp.linalg.norm(gr)), 1.0)
@@ -229,8 +266,7 @@ def check_compass_model():
     # perfect when the levels are 0; OU wander has the configured
     # stationary std; jumps arrive at ~rate; readings wrap to [-pi, pi)
     dt, tau, n = 0.02, 2.0, 4000
-    step = jax.jit(jax.vmap(
-        lambda e, k, w, r: imu_fn.compass_update(e, w, r, 0.17, tau, dt, k)))
+    step = jax.jit(jax.vmap(lambda e, k, w, r: imu_fn.compass_update(e, w, r, 0.17, tau, dt, k)))
     err = jp.zeros((n, 2))
     w_std = jp.full(n, 0.05)
     rate = jp.full(n, 0.05)
@@ -246,8 +282,10 @@ def check_compass_model():
     assert jp.all(zero == 0.0)
     y = imu_fn.compass_read(jp.pi - 0.01, jp.array([0.02, 0.0]), 0.0, jax.random.PRNGKey(2))
     assert np.isclose(float(y), -jp.pi + 0.01, atol=1e-5), y
-    print(f"compass model check ok: wander std {wander:.3f} (cfg 0.05), "
-          f"jumped within 30 s {jumped:.2f} (expect {expect_jumped:.2f}), wraps")
+    print(
+        f"compass model check ok: wander std {wander:.3f} (cfg 0.05), "
+        f"jumped within 30 s {jumped:.2f} (expect {expect_jumped:.2f}), wraps"
+    )
 
 
 # ---------------------------------------------------------------- domain
@@ -284,8 +322,10 @@ def check_domain_sampling():
     # randomize=False -> nominal, exactly
     off = dom_fn.sample_domain(jax.random.PRNGKey(3), replace(cfg, randomize=False))
     assert all(jp.array_equal(off[k], nominal[k]) for k in nominal)
-    print(f"domain sampling check ok: action delay {lo}-{hi} steps "
-          f"({lo*cfg.physics_dt*1000:.0f}-{hi*cfg.physics_dt*1000:.0f} ms)")
+    print(
+        f"domain sampling check ok: action delay {lo}-{hi} steps "
+        f"({lo * cfg.physics_dt * 1000:.0f}-{hi * cfg.physics_dt * 1000:.0f} ms)"
+    )
 
 
 # ---------------------------------------------------------------- mjx
@@ -311,11 +351,17 @@ def check_terrain():
     ray = np.empty_like(px)
     for i in range(len(px)):
         gid = np.array([-1], np.int32)
-        ray[i] = 10.0 - mujoco.mj_ray(m, d, np.array([px[i], py[i], 10.0]), np.array([0.0, 0.0, -1.0]),
-                                      None, 1, -1, gid)
+        ray[i] = 10.0 - mujoco.mj_ray(
+            m, d, np.array([px[i], py[i], 10.0]), np.array([0.0, 0.0, -1.0]), None, 1, -1, gid
+        )
     err = np.abs(ray - T.ground(px, py)).max()
     assert err < 1e-5, err
-    assert np.abs(np.asarray(T.ground(jnp.asarray(px), jnp.asarray(py), xp=jnp)) - T.ground(px, py)).max() < 1e-5
+    assert (
+        np.abs(
+            np.asarray(T.ground(jnp.asarray(px), jnp.asarray(py), xp=jnp)) - T.ground(px, py)
+        ).max()
+        < 1e-5
+    )
     # every block heightfield: contact settings copied from the plane, and no
     # point farther than block * 0.75 from its geom centre (float32 contacts)
     plane = mujoco.MjModel.from_xml_path(C.SCENE_XML)
@@ -323,13 +369,27 @@ def check_terrain():
     blocks = [i for i in range(m.ngeom) if m.geom(i).name.startswith("floor_")]
     assert len(blocks) == len(T.blocks()) > 1
     for ft in blocks:
-        for attr in ("geom_friction", "geom_priority", "geom_contype", "geom_conaffinity", "geom_solref", "geom_solimp"):
+        for attr in (
+            "geom_friction",
+            "geom_priority",
+            "geom_contype",
+            "geom_conaffinity",
+            "geom_solref",
+            "geom_solimp",
+        ):
             assert np.allclose(getattr(plane, attr)[fp], getattr(m, attr)[ft]), attr
         hf = m.hfield_size[m.geom_dataid[ft]]
         assert np.hypot(hf[0], hf[1]) <= 0.75 * cfg.block, hf
     edge = int(round((cfg.border - cfg.blend) / cfg.res))
-    assert max(np.abs(T.H[:edge]).max(), np.abs(T.H[-edge:]).max(),
-               np.abs(T.H[:, :edge]).max(), np.abs(T.H[:, -edge:]).max()) == 0.0
+    assert (
+        max(
+            np.abs(T.H[:edge]).max(),
+            np.abs(T.H[-edge:]).max(),
+            np.abs(T.H[:, :edge]).max(),
+            np.abs(T.H[:, -edge:]).max(),
+        )
+        == 0.0
+    )
     # per row: roughness (deviation from a 25 cm average) and undulation slope
     rough, slope = [], []
     for r in range(cfg.levels):
@@ -342,9 +402,11 @@ def check_terrain():
         slope.append(np.degrees(np.arctan(np.percentile(np.hypot(gx, gy), 95))))
     assert np.all(np.diff(rough) > 0) and np.all(np.diff(slope) > 0), (rough, slope)
     assert abs(slope[-1] - cfg.slope_deg[1]) < 2.0, slope
-    print(f"terrain check ok: lookup = ray to {err * 1000:.4f} mm across {len(blocks)} blocks, plane contact "
-          f"settings, flat border, "
-          f"roughness / slope grow with the level (top: undulation p95 {slope[-1]:.1f}°)")
+    print(
+        f"terrain check ok: lookup = ray to {err * 1000:.4f} mm across {len(blocks)} blocks, plane contact "
+        f"settings, flat border, "
+        f"roughness / slope grow with the level (top: undulation p95 {slope[-1]:.1f}°)"
+    )
 
 
 def gpu_available() -> bool:
@@ -380,8 +442,10 @@ def check_mjx_delay_response():
         if first is None and diff > 0.5:
             first = k
     assert first == delay, (first, delay)
-    print(f"MJX delay check ok: torque responds {first} physics steps "
-          f"({first*cfg.physics_dt*1000:.0f} ms) after the command")
+    print(
+        f"MJX delay check ok: torque responds {first} physics steps "
+        f"({first * cfg.physics_dt * 1000:.0f} ms) after the command"
+    )
 
 
 def check_mjx_cpu_parity():
@@ -412,14 +476,16 @@ def check_mjx_cpu_parity():
         tgt = np.asarray(sim.stand_pose if i < n_ctrl // 4 else squat)
         for _ in range(cfg.n_substeps):
             buf = np.concatenate([tgt[None], buf[:-1]])
-            d.ctrl[:] = np.asarray(servo_fn.servo_torque(
-                buf[delay], d.qpos[7:], kp, stall, nom["deadband"],
-                np.zeros(12), lo, hi))
+            d.ctrl[:] = np.asarray(
+                servo_fn.servo_torque(
+                    buf[delay], d.qpos[7:], kp, stall, nom["deadband"], np.zeros(12), lo, hi
+                )
+            )
             mujoco.mj_step(m, d)
     dz = abs(q_mjx[2] - d.qpos[2])
     dq = np.abs(q_mjx[7:] - d.qpos[7:]).max()
     assert dz < 2e-3 and dq < 2e-2, (dz, dq)
-    print(f"MJX/CPU parity check ok: |dz| {dz*1000:.2f} mm, max |dq| {np.degrees(dq):.2f}°")
+    print(f"MJX/CPU parity check ok: |dz| {dz * 1000:.2f} mm, max |dq| {np.degrees(dq):.2f}°")
 
 
 def check_mjx_friction_effect():
@@ -449,8 +515,10 @@ def check_mjx_friction_effect():
         st = step(st, stand, rngs)
     dx = np.asarray(st.data.qpos[:, 0]) - x0
     assert dx[0] > 0.05 and abs(dx[1]) < 0.02, dx
-    print(f"MJX friction check ok: 0.25·m·g push slides {dx[0]*100:.1f} cm "
-          f"on mu=0.2, {dx[1]*100:.2f} cm on mu=1.1")
+    print(
+        f"MJX friction check ok: 0.25·m·g push slides {dx[0] * 100:.1f} cm "
+        f"on mu=0.2, {dx[1] * 100:.2f} cm on mu=1.1"
+    )
 
 
 def check_mjx_limp_servo():
@@ -504,9 +572,11 @@ def check_mjx_jitter_drops():
     assert first[0] == delay, first
     assert first[1] is None, first  # every packet dropped: never responds
     assert delay <= first[2] <= delay + cfg.steps(0.020), first
-    print(f"MJX jitter/drop check ok: response at {first[0]} steps nominal, never with all "
-          f"packets dropped, {first[2]} steps with 0-20 ms jitter (delays seen "
-          f"{min(seen_delays)}-{max(seen_delays)} steps)")
+    print(
+        f"MJX jitter/drop check ok: response at {first[0]} steps nominal, never with all "
+        f"packets dropped, {first[2]} steps with 0-20 ms jitter (delays seen "
+        f"{min(seen_delays)}-{max(seen_delays)} steps)"
+    )
 
 
 def check_mjx_voltage_sag():
@@ -533,9 +603,13 @@ def check_mjx_voltage_sag():
         peak = np.maximum(peak, np.abs(np.asarray(st.torque)).max(axis=1))
     s = cfg.servo
     assert np.isclose(peak[0], float(s.stall_torque_at(7.4)), atol=1e-3), peak
-    assert peak[1] < float(s.stall_torque_at(5.0)) and peak[1] >= float(s.stall_torque_at(4.0)) - 1e-3, peak
-    print(f"MJX voltage-sag check ok: peak torque {peak[0]:.2f} N·m without sag, {peak[1]:.2f} N·m "
-          f"with the bus collapsed (4.0 V floor: {float(s.stall_torque_at(4.0)):.2f})")
+    assert (
+        peak[1] < float(s.stall_torque_at(5.0)) and peak[1] >= float(s.stall_torque_at(4.0)) - 1e-3
+    ), peak
+    print(
+        f"MJX voltage-sag check ok: peak torque {peak[0]:.2f} N·m without sag, {peak[1]:.2f} N·m "
+        f"with the bus collapsed (4.0 V floor: {float(s.stall_torque_at(4.0)):.2f})"
+    )
 
 
 def check_mjx_foot_contact():
@@ -552,7 +626,9 @@ def check_mjx_foot_contact():
     dom["foot_contact_scale"] = jp.array([0.25, 1.0, 4.0])
     st = st._replace(domain=dom)
     for i in range(150):
-        st = step(st, jp.broadcast_to(sim.stand_pose, (3, 12)), jax.random.split(jax.random.PRNGKey(i), 3))
+        st = step(
+            st, jp.broadcast_to(sim.stand_pose, (3, 12)), jax.random.split(jax.random.PRNGKey(i), 3)
+        )
     from scout_rl.loco.env import sole_depths
 
     sole = sole_depths(sim.mj_model)
@@ -560,8 +636,10 @@ def check_mjx_foot_contact():
     # x0.25 sinks ~1.9x deeper than nominal on the cap hulls (spheres: ~4x —
     # a hull shares the load over several contact points)
     assert pen[0] > 1.5 * pen[1] > 0 and pen[2] < pen[1], pen
-    print(f"MJX foot-contact check ok: stand penetration soft x0.25 {pen[0]:.2f} mm, "
-          f"nominal {pen[1]:.2f} mm, hard x4 {pen[2]:.2f} mm")
+    print(
+        f"MJX foot-contact check ok: stand penetration soft x0.25 {pen[0]:.2f} mm, "
+        f"nominal {pen[1]:.2f} mm, hard x4 {pen[2]:.2f} mm"
+    )
 
 
 def check_mjx_batch_stand():
@@ -595,13 +673,15 @@ def check_mjx_batch_stand():
     assert finite, "NaN in batch"
     assert (max_tau <= stall + 1e-4).all(), "torque exceeded per-env stall"
     assert upright.mean() >= 0.95, upright.mean()
-    imu_err = np.degrees(np.arccos(np.clip(
-        -np.asarray(grav[:, 2]), -1, 1))) - np.degrees(np.arccos(np.clip(
-        -np.asarray(p["gravity"][:, 2]), -1, 1)))
-    print(f"MJX batch stand check ok ({n} envs, full DR, pushes, 5 s): "
-          f"upright {upright.mean():.3f}, height {h.mean():.3f}±{h.std():.3f} m "
-          f"[{h.min():.3f}, {h.max():.3f}], peak torque {max_tau.max():.2f} N·m, "
-          f"IMU tilt error |mean| {np.abs(imu_err).mean():.2f}°")
+    imu_err = np.degrees(np.arccos(np.clip(-np.asarray(grav[:, 2]), -1, 1))) - np.degrees(
+        np.arccos(np.clip(-np.asarray(p["gravity"][:, 2]), -1, 1))
+    )
+    print(
+        f"MJX batch stand check ok ({n} envs, full DR, pushes, 5 s): "
+        f"upright {upright.mean():.3f}, height {h.mean():.3f}±{h.std():.3f} m "
+        f"[{h.min():.3f}, {h.max():.3f}], peak torque {max_tau.max():.2f} N·m, "
+        f"IMU tilt error |mean| {np.abs(imu_err).mean():.2f}°"
+    )
 
 
 def main():

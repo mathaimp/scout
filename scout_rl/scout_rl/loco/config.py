@@ -147,7 +147,9 @@ class PPOConfig:
     # return no longer depends on the action, so nothing else does (rl_games'
     # bounds loss; v10 held its standing residuals at ~1.2-1.3)
     bound_coef: float = 0.01
-    bound_soft: float = 0.9  # inside the +-1 clip (1.1 let v11 park its standing residuals at ~1.1-1.3)
+    bound_soft: float = (
+        0.9  # inside the +-1 clip (1.1 let v11 park its standing residuals at ~1.1-1.3)
+    )
     est_coef: float = 1.0  # estimator supervised loss weight
     lr: float = 1e-3
     # starting lr with --init: a trained policy's std is small (v7: 0.13), so 1e-3
@@ -190,7 +192,10 @@ def gait_from_ckpt(cfg: LocoConfig, ckpt: str) -> LocoConfig:
         with open(path) as f:
             saved = json.load(f)["loco"]["gait"]
     known = {f.name for f in fields(GaitConfig)}
-    kw = {**LEGACY_GAIT, **{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in known}}
+    kw = {
+        **LEGACY_GAIT,
+        **{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in known},
+    }
     return replace(cfg, gait=replace(cfg.gait, **kw))
 
 
@@ -198,6 +203,10 @@ def v2_conditions(cfg: LocoConfig) -> LocoConfig:
     """The randomization loco_v2 was trained under (floor mu 0.4-1.2, fixed
     foot contact, pushes 0.3 m/s): the "normal controls" bar that any new
     policy must match (evaluate --v2-conditions)."""
-    dom = replace(cfg.sim.domain, floor_friction_range=(0.4, 1.2),
-                  foot_contact_scale_range=(1.0, 1.0), push_vel_range=0.3)
+    dom = replace(
+        cfg.sim.domain,
+        floor_friction_range=(0.4, 1.2),
+        foot_contact_scale_range=(1.0, 1.0),
+        push_vel_range=0.3,
+    )
     return replace(cfg, sim=replace(cfg.sim, domain=dom))

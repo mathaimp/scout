@@ -31,9 +31,7 @@ def nominal_domain(cfg: SimConfig) -> dict:
         "joint_offset": jp.zeros(NUM_JOINTS),
         "action_delay": jp.array(cfg.steps(cfg.nominal_action_delay_s), jp.int32),
         "imu_delay": jp.array(cfg.steps(cfg.imu.delay_s), jp.int32),
-        "gravity_alpha": jp.array(
-            imu_fn.lag_alpha(cfg.imu.gravity_lag_s, cfg.physics_dt)
-        ),
+        "gravity_alpha": jp.array(imu_fn.lag_alpha(cfg.imu.gravity_lag_s, cfg.physics_dt)),
         "gyro_bias": jp.zeros(3),
         "imu_tilt": jp.zeros(2),
         # perfect compass
@@ -93,9 +91,13 @@ def sample_domain(rng: jax.Array, cfg: SimConfig) -> dict:
         "drop_prob": jp.array(0.0),  # not randomized in training (stress tests only)
         "voltage_sag": jp.array(0.0),  # not randomized in training (stress tests only)
         # log-uniform; own key via fold_in so every other draw is unchanged
-        "foot_contact_scale": jp.exp(jax.random.uniform(
-            jax.random.fold_in(rng, 101), minval=jp.log(dr.foot_contact_scale_range[0]),
-            maxval=jp.log(dr.foot_contact_scale_range[1]))),
+        "foot_contact_scale": jp.exp(
+            jax.random.uniform(
+                jax.random.fold_in(rng, 101),
+                minval=jp.log(dr.foot_contact_scale_range[0]),
+                maxval=jp.log(dr.foot_contact_scale_range[1]),
+            )
+        ),
     }
 
 
@@ -135,9 +137,7 @@ def apply_domain(
     body_ipos = model.body_ipos.at[base_body_id].add(domain["com_shift"])
 
     return model.replace(
-        geom_friction=model.geom_friction.at[floor_geom_ids, 0].set(
-            domain["floor_friction"]
-        ),
+        geom_friction=model.geom_friction.at[floor_geom_ids, 0].set(domain["floor_friction"]),
         dof_frictionloss=model.dof_frictionloss.at[dof_start:].multiply(
             domain["frictionloss_scale"]
         ),
@@ -145,7 +145,9 @@ def apply_domain(
         body_mass=body_mass,
         body_inertia=body_inertia,
         body_ipos=body_ipos,
-        geom_solref=model.geom_solref if foot_geom_ids is None else model.geom_solref.at[
-            foot_geom_ids].multiply(jp.stack([domain["foot_contact_scale"],
-                                              jp.sqrt(domain["foot_contact_scale"])])),
+        geom_solref=model.geom_solref
+        if foot_geom_ids is None
+        else model.geom_solref.at[foot_geom_ids].multiply(
+            jp.stack([domain["foot_contact_scale"], jp.sqrt(domain["foot_contact_scale"])])
+        ),
     )

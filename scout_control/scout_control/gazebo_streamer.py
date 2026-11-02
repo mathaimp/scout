@@ -25,17 +25,30 @@ class GazeboStreamer(Node):
         self.declare_parameter("rate", 200.0)  # Hz, = controller_manager update_rate
         self.declare_parameter("controller_topic", "/gazebo_joint_controller/commands")
         # column order the controller expects (scout_gazebo/config/control.yaml)
-        self.declare_parameter("joints", [
-            "motor_front_left_hip", "motor_front_left_upper_leg", "motor_front_left_lower_leg",
-            "motor_front_right_hip", "motor_front_right_upper_leg", "motor_front_right_lower_leg",
-            "motor_back_left_hip", "motor_back_left_upper_leg", "motor_back_left_lower_leg",
-            "motor_back_right_hip", "motor_back_right_upper_leg", "motor_back_right_lower_leg",
-        ])
+        self.declare_parameter(
+            "joints",
+            [
+                "motor_front_left_hip",
+                "motor_front_left_upper_leg",
+                "motor_front_left_lower_leg",
+                "motor_front_right_hip",
+                "motor_front_right_upper_leg",
+                "motor_front_right_lower_leg",
+                "motor_back_left_hip",
+                "motor_back_left_upper_leg",
+                "motor_back_left_lower_leg",
+                "motor_back_right_hip",
+                "motor_back_right_upper_leg",
+                "motor_back_right_lower_leg",
+            ],
+        )
         self.joints = list(self.get_parameter("joints").value)
         self.player = ChunkPlayer()
         self.cols = None
         self.create_subscription(JointTargets, "joint_targets", self.on_chunk, 1)
-        self.pub = self.create_publisher(Float64MultiArray, self.get_parameter("controller_topic").value, 1)
+        self.pub = self.create_publisher(
+            Float64MultiArray, self.get_parameter("controller_topic").value, 1
+        )
         self.create_timer(1.0 / float(self.get_parameter("rate").value), self.tick)
 
     def on_chunk(self, msg: JointTargets):

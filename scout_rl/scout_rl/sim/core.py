@@ -46,7 +46,11 @@ class Sim:
     def __init__(self, cfg: SimConfig, n_envs: int = 1):
         self.cfg = cfg
         self.terrain = Terrain(cfg.terrain) if cfg.terrain is not None else None
-        m = self.terrain.build_model() if self.terrain else mujoco.MjModel.from_xml_path(C.SCENE_XML)
+        m = (
+            self.terrain.build_model()
+            if self.terrain
+            else mujoco.MjModel.from_xml_path(C.SCENE_XML)
+        )
         m.opt.timestep = cfg.physics_dt
 
         # actuators become pure torque motors: the servo law (sim/servo.py)
@@ -64,12 +68,10 @@ class Sim:
         m.actuator_forcelimited[:] = 1
         m.actuator_forcerange[:] = [-tau_max, tau_max]
         # nominal back-EMF (overridden per env when randomizing)
-        m.dof_damping[C.QVEL_JOINT_START:] = cfg.servo.emf_damping
+        m.dof_damping[C.QVEL_JOINT_START :] = cfg.servo.emf_damping
         self.mj_model = m
 
-        self.mjx_model = mjx.put_model(
-            m, impl="warp", graph_mode=mjxw.types.GraphMode.WARP_STAGED
-        )
+        self.mjx_model = mjx.put_model(m, impl="warp", graph_mode=mjxw.types.GraphMode.WARP_STAGED)
         # allocate once; mjx.make_data inside traced code leaks tracers
         # through the warp allocation cache
         nacon = cfg.terrain.naconmax_per_env if self.terrain else cfg.naconmax_per_env
@@ -78,9 +80,16 @@ class Sim:
 
         # ids / addresses
         # the plane's "floor", or the terrain's heightfield blocks "floor_<i>"
-        self.floor_geom_ids = jp.array([i for i in range(m.ngeom) if m.geom(i).name == "floor"
-                                        or m.geom(i).name.startswith("floor_")])
-        self.foot_geom_ids = jp.array([m.geom(n).id for n in ("fl_foot", "fr_foot", "bl_foot", "br_foot")])
+        self.floor_geom_ids = jp.array(
+            [
+                i
+                for i in range(m.ngeom)
+                if m.geom(i).name == "floor" or m.geom(i).name.startswith("floor_")
+            ]
+        )
+        self.foot_geom_ids = jp.array(
+            [m.geom(n).id for n in ("fl_foot", "fr_foot", "bl_foot", "br_foot")]
+        )
         # foot_contact_scale assumes direct-mode (negative) foot solref
         assert (m.geom_solref[np.asarray(self.foot_geom_ids)] < 0).all(), "feet need solref=(-k,-b)"
         self.imu_site_id = m.site("imu").id
@@ -97,7 +106,7 @@ class Sim:
 
         self.joint_lower = jp.array(m.jnt_range[1:, 0])
         self.joint_upper = jp.array(m.jnt_range[1:, 1])
-        self.stand_pose = jp.array(m.key_qpos[0, C.QPOS_JOINT_START:])
+        self.stand_pose = jp.array(m.key_qpos[0, C.QPOS_JOINT_START :])
         self.stand_height = float(m.key_qpos[0, 2])
         if self.terrain:
             # ground scan around each foot (critic): 3 x 3 grid in the yaw frame
@@ -110,13 +119,13 @@ class Sim:
             d.qpos[:] = m.key_qpos[0]
             d.qpos[:3] = 0.0
             mujoco.mj_kinematics(m, d)
-            self._feet_xy = jp.asarray(d.site_xpos[[m.site(n).id for n in C.FOOT_SITES], :2], jp.float32)
+            self._feet_xy = jp.asarray(
+                d.site_xpos[[m.site(n).id for n in C.FOOT_SITES], :2], jp.float32
+            )
 
         self._max_act_delay = cfg.max_action_delay_steps
         self._max_imu_delay = cfg.max_imu_delay_steps
-        self._push_prob = (
-            cfg.control_dt / cfg.domain.push_interval_s if cfg.pushes else 0.0
-        )
+        self._push_prob = cfg.control_dt / cfg.domain.push_interval_s if cfg.pushes else 0.0
 
     # ------------------------------------------------------------------
     def ground(self, x, y):
@@ -150,7 +159,9 @@ class Sim:
         drawn = jax.random.uniform(k_y, (), minval=-jp.pi, maxval=jp.pi)
         yaw = drawn if yaw is None else jp.where(jp.isnan(yaw), drawn, yaw)
         c, s = jp.cos(yaw), jp.sin(yaw)
-        pts = jp.concatenate([jp.zeros((1, 2)), self._feet_xy @ jp.array([[c, s], [-s, c]])], 0) + xy
+        pts = (
+            jp.concatenate([jp.zeros((1, 2)), self._feet_xy @ jp.array([[c, s], [-s, c]])], 0) + xy
+        )
         return xy, yaw, jp.max(self.ground(pts[:, 0], pts[:, 1]))
 
     def reset(
@@ -181,7 +192,7 @@ class Sim:
             xy, yaw, g = self._spawn(jax.random.fold_in(rng, 1), level, yaw)
             qpos = qpos.at[:2].set(xy).at[2].add(g)
             qpos = qpos.at[3:7].set(jp.array([jp.cos(yaw / 2), 0.0, 0.0, jp.sin(yaw / 2)]))
-        qpos = qpos.at[C.QPOS_JOINT_START:].set(q0)
+        qpos = qpos.at[C.QPOS_JOINT_START :].set(q0)
         data = self._data_template.replace(
             qpos=qpos, qvel=jp.zeros(self.mj_model.nv), ctrl=jp.zeros(self.mj_model.nu)
         )
@@ -207,7 +218,10 @@ class Sim:
         if not self.cfg.randomize:
             return self.mjx_model
         return dom_fn.apply_domain(
-            self.mjx_model, domain, self.cfg, floor_geom_ids=self.floor_geom_ids,
+            self.mjx_model,
+            domain,
+            self.cfg,
+            floor_geom_ids=self.floor_geom_ids,
             foot_geom_ids=self.foot_geom_ids,
         )
 
@@ -244,23 +258,34 @@ class Sim:
             data = self._push(data, rng_push)
         dr = cfg.domain
         yaw_err = imu_fn.compass_update(
-            state.yaw_err, domain["compass_wander"], domain["compass_jump_rate"],
-            dr.compass_jump_size, dr.compass_wander_tau, cfg.control_dt, rng_compass,
+            state.yaw_err,
+            domain["compass_wander"],
+            domain["compass_jump_rate"],
+            dr.compass_jump_size,
+            dr.compass_wander_tau,
+            cfg.control_dt,
+            rng_compass,
         )
 
         def substep(carry, target):
             data, buf, imu_buf, grav_filt, delay, tau_prev = carry
             # voltage sag: this step's stall torque from the bus voltage under
             # the previous step's load (identical to before when sag = 0)
-            stall_now = cfg.servo.stall_torque_at(servo_fn.sagged_voltage(
-                domain["voltage"], domain["voltage_sag"], tau_prev, stall * domain["joint_strength"]))
+            stall_now = cfg.servo.stall_torque_at(
+                servo_fn.sagged_voltage(
+                    domain["voltage"],
+                    domain["voltage_sag"],
+                    tau_prev,
+                    stall * domain["joint_strength"],
+                )
+            )
             target = jp.where(drop, buf[0], target)  # lost packet: servo keeps the last one
             buf = servo_fn.push_target(buf, target)
             delay = servo_fn.next_delay(delay, delay_target)
             seen = servo_fn.delayed_target(buf, delay)
             tau = servo_fn.servo_torque(
                 seen,
-                data.qpos[C.QPOS_JOINT_START:],
+                data.qpos[C.QPOS_JOINT_START :],
                 kp,
                 stall_now * domain["joint_strength"],
                 domain["deadband"],
@@ -277,7 +302,8 @@ class Sim:
                 domain["gravity_alpha"],
             )
             return (data, buf, imu_buf, grav_filt, delay, tau), (
-                tau, jp.square(data.qacc[C.QVEL_JOINT_START:])
+                tau,
+                jp.square(data.qacc[C.QVEL_JOINT_START :]),
             )
 
         (data, buf, imu_buf, grav_filt, delay, _), (taus, qacc_sq) = jax.lax.scan(
@@ -327,9 +353,10 @@ class Sim:
             "base_linvel": rot.T @ data.sensordata[self.linvel_idx],
             "base_angvel": imu_fn.true_gyro(data, self.gyro_idx),
             "gravity": imu_fn.true_gravity(data, self.imu_site_id),
-            "base_height": data.qpos[2] - self.ground(data.qpos[0], data.qpos[1]),  # above the ground below
-            "joint_pos": data.qpos[C.QPOS_JOINT_START:],
-            "joint_vel": data.qvel[C.QVEL_JOINT_START:],
+            "base_height": data.qpos[2]
+            - self.ground(data.qpos[0], data.qpos[1]),  # above the ground below
+            "joint_pos": data.qpos[C.QPOS_JOINT_START :],
+            "joint_vel": data.qvel[C.QVEL_JOINT_START :],
             "torque": state.torque,
             "foot_contact": (foot_force[:, 2] < -1.0).astype(jp.float32),
             "foot_height": feet[:, 2] - self.ground(feet[:, 0], feet[:, 1]),

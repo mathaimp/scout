@@ -1,8 +1,8 @@
 """ROS-free logic of the control nodes (unit-tested in test/test_core.py).
 
-  imu_to_robot   sensor_msgs/Imu quaternion + gyro -> what the policy uses
-  ModeMachine    STANDBY / WALK / STOPPING / ESTOP transitions and guards
-  ChunkPlayer    plays JointTargets chunks out at any rate (interpolated)
+imu_to_robot   sensor_msgs/Imu quaternion + gyro -> what the policy uses
+ModeMachine    STANDBY / WALK / STOPPING / ESTOP transitions and guards
+ChunkPlayer    plays JointTargets chunks out at any rate (interpolated)
 """
 
 from dataclasses import dataclass
@@ -16,11 +16,13 @@ MODE_NAMES = {STANDBY: "STANDBY", WALK: "WALK", ESTOP: "ESTOP", STOPPING: "STOPP
 # ------------------------------------------------------------------ IMU
 def quat_to_rot(x, y, z, w) -> np.ndarray:
     """Rotation matrix (body -> world) of a unit quaternion (ROS x, y, z, w order)."""
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-    ])
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
 
 
 def imu_to_robot(quat_xyzw, gyro_xyz):

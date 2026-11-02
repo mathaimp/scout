@@ -51,7 +51,7 @@ def sole_depths(m: mujoco.MjModel) -> np.ndarray:
             low = d.geom_xpos[g][2] - m.geom_size[g][0]
         else:
             mid = m.geom_dataid[g]
-            v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+            v = m.mesh_vert[m.mesh_vertadr[mid] : m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
             low = (v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].min()
         out.append(d.site(site).xpos[2] - low)
     return np.array(out)
@@ -103,9 +103,15 @@ class LocoEnv:
         offset = jax.random.uniform(k[3], minval=-c.heading_offset, maxval=c.heading_offset)
         u = jax.random.uniform(k[4])
         # modes: 0 free, 1 zero, 2 straight, 3 heading
-        mode = jp.where(u < c.p_zero, 1,
-               jp.where(u < c.p_zero + c.p_straight, 2,
-               jp.where(u < c.p_zero + c.p_straight + c.p_heading, 3, 0)))
+        mode = jp.where(
+            u < c.p_zero,
+            1,
+            jp.where(
+                u < c.p_zero + c.p_straight,
+                2,
+                jp.where(u < c.p_zero + c.p_straight + c.p_heading, 3, 0),
+            ),
+        )
         cmd = jp.array([vx, vy, wz])
         cmd = jp.where(mode == 1, 0.0, cmd)
         cmd = jp.where(mode == 2, cmd * jp.array([1.0, 0.0, 0.0]), cmd)
@@ -117,36 +123,61 @@ class LocoEnv:
     def _critic_obs(self, actor_now, priv, info):
         d = priv["domain"]
         cfg = self.cfg.sim
-        domain = jp.concatenate([
-            jp.stack([
-                d["floor_friction"], d["mass_scale"], d["base_mass_delta"],
-                d["frictionloss_scale"], (d["voltage"] - 6.2) / 1.2, d["kp_factor"],
-                jp.mean(d["deadband"]) * 100.0,
-                d["action_delay"] / cfg.max_action_delay_steps,
-                d["imu_delay"] / max(cfg.max_imu_delay_steps, 1),
-                d["gravity_alpha"],
-            ]),
-            d["com_shift"] * 50.0, d["joint_offset"] * 20.0,
-            d["gyro_bias"] * 50.0, d["imu_tilt"] * 30.0,
-        ])  # 10 + 3 + 12 + 3 + 2 = 30
-        return jp.concatenate([
-            actor_now,  # 38
-            priv["base_linvel"], priv["base_angvel"], priv["gravity"],  # 9
-            jp.array([priv["base_height"] - self.h_nom]) * 10.0,  # 1
-            priv["joint_pos"] - self.q_stand, priv["joint_vel"] * 0.1,  # 24
-            priv["torque"] / 3.0, priv["foot_contact"],  # 16
-            (priv["foot_height"] - self.sole) * 10.0,  # 4
-            info["act_filt"], jp.array([info["act_level"]]), info["cmd"],  # 18
-            domain,  # 30
-            # sole bottom above the ground around each foot (terrain only)
-            *([((priv["foot_scan"] - self.sole[:, None]) * 10.0).ravel()] if self.terrain else []),  # 36
-        ])  # 38 + 102 (+ 36)
+        domain = jp.concatenate(
+            [
+                jp.stack(
+                    [
+                        d["floor_friction"],
+                        d["mass_scale"],
+                        d["base_mass_delta"],
+                        d["frictionloss_scale"],
+                        (d["voltage"] - 6.2) / 1.2,
+                        d["kp_factor"],
+                        jp.mean(d["deadband"]) * 100.0,
+                        d["action_delay"] / cfg.max_action_delay_steps,
+                        d["imu_delay"] / max(cfg.max_imu_delay_steps, 1),
+                        d["gravity_alpha"],
+                    ]
+                ),
+                d["com_shift"] * 50.0,
+                d["joint_offset"] * 20.0,
+                d["gyro_bias"] * 50.0,
+                d["imu_tilt"] * 30.0,
+            ]
+        )  # 10 + 3 + 12 + 3 + 2 = 30
+        return jp.concatenate(
+            [
+                actor_now,  # 38
+                priv["base_linvel"],
+                priv["base_angvel"],
+                priv["gravity"],  # 9
+                jp.array([priv["base_height"] - self.h_nom]) * 10.0,  # 1
+                priv["joint_pos"] - self.q_stand,
+                priv["joint_vel"] * 0.1,  # 24
+                priv["torque"] / 3.0,
+                priv["foot_contact"],  # 16
+                (priv["foot_height"] - self.sole) * 10.0,  # 4
+                info["act_filt"],
+                jp.array([info["act_level"]]),
+                info["cmd"],  # 18
+                domain,  # 30
+                # sole bottom above the ground around each foot (terrain only)
+                *(
+                    [((priv["foot_scan"] - self.sole[:, None]) * 10.0).ravel()]
+                    if self.terrain
+                    else []
+                ),  # 36
+            ]
+        )  # 38 + 102 (+ 36)
 
     def _est_target(self, priv):
-        return jp.concatenate([
-            priv["base_linvel"], priv["foot_contact"],
-            jp.array([priv["base_height"] - self.h_nom]) * 10.0,
-        ])
+        return jp.concatenate(
+            [
+                priv["base_linvel"],
+                priv["foot_contact"],
+                jp.array([priv["base_height"] - self.h_nom]) * 10.0,
+            ]
+        )
 
     # -------------------------------------------------------------- reset
     def reset(self, rng, level=None, yaw=None):
@@ -156,7 +187,9 @@ class LocoEnv:
         it, None = a random tile."""
         k = jax.random.split(rng, 6)
         if self.curriculum and level is None:
-            level = jax.random.randint(jax.random.fold_in(rng, 7), (), 0, self.cfg.curriculum.init_max_level + 1)
+            level = jax.random.randint(
+                jax.random.fold_in(rng, 7), (), 0, self.cfg.curriculum.init_max_level + 1
+            )
         sim_state = self.sim.reset(k[0], joint_pos=self.q_stand, level=level, yaw=yaw)
         cmd, mode, offset, timer = self._sample_command(k[1])
         yaw_meas = self.sim.measure_yaw(sim_state, k[5])
@@ -167,18 +200,29 @@ class LocoEnv:
         zeros_a = jp.zeros(ACTION_SIZE)
         info = {
             "rng": k[4],
-            "cmd": cmd, "cmd_s": jp.zeros(3), "mode": mode, "heading": heading,
-            "yaw_meas": yaw_meas, "timer": timer, "phi": phi, "act_level": jp.zeros(()),
-            "act_filt": zeros_a, "last_action": zeros_a, "prev_action": zeros_a,
-            "q_target": self.q_stand, "step": jp.zeros((), jp.int32),
+            "cmd": cmd,
+            "cmd_s": jp.zeros(3),
+            "mode": mode,
+            "heading": heading,
+            "yaw_meas": yaw_meas,
+            "timer": timer,
+            "phi": phi,
+            "act_level": jp.zeros(()),
+            "act_filt": zeros_a,
+            "last_action": zeros_a,
+            "prev_action": zeros_a,
+            "q_target": self.q_stand,
+            "step": jp.zeros((), jp.int32),
             "rewards": {k_: jp.zeros(()) for k_ in self.cfg.rewards},
             "final_critic": jp.zeros(self.critic_size),
             # curriculum: level, commanded distance, distance covered along the command
             "level": jp.asarray(0 if level is None else level, jp.int32),
-            "cmd_dist": jp.zeros(()), "prog_dist": jp.zeros(()),
+            "cmd_dist": jp.zeros(()),
+            "prog_dist": jp.zeros(()),
         }
-        now = self.ctrl.actor_obs(gyro, grav, info["cmd_s"], phi, self.cfg.gait.f0,
-                                  zeros_a, self.q_stand)
+        now = self.ctrl.actor_obs(
+            gyro, grav, info["cmd_s"], phi, self.cfg.gait.f0, zeros_a, self.q_stand
+        )
         hist = jp.tile(now, (self.cfg.history, 1))
         info["hist"] = hist
         critic = self._critic_obs(now, priv, info)
@@ -213,7 +257,9 @@ class LocoEnv:
         # not a failure): beyond the heightfield there is no ground
         trunc = ((step >= cfg.episode_steps) | self.sim.near_edge(sim_state.data.qpos)) & ~done
 
-        rewards = self._rewards(priv, sim_state, ctl["cmd_s"], ctl["last_action"], action, info, done)
+        rewards = self._rewards(
+            priv, sim_state, ctl["cmd_s"], ctl["last_action"], action, info, done
+        )
         w = cfg.rewards
         pos = sum(w[k_] * v for k_, v in rewards.items() if k_ != "termination") * self.dt
         reward = jp.maximum(pos, 0.0) + w["termination"] * rewards["termination"]
@@ -231,9 +277,14 @@ class LocoEnv:
             "heading": jp.where(resample, new_heading, ctl["heading"]),
             "yaw_meas": yaw_meas,
             "timer": jp.where(resample, new_timer, timer),
-            "phi": ctl["phi"], "act_level": ctl["act_level"], "act_filt": ctl["act_filt"],
-            "last_action": ctl["last_action"], "prev_action": ctl["prev_action"],
-            "q_target": ctl["q_target"], "step": step, "rewards": rewards,
+            "phi": ctl["phi"],
+            "act_level": ctl["act_level"],
+            "act_filt": ctl["act_filt"],
+            "last_action": ctl["last_action"],
+            "prev_action": ctl["prev_action"],
+            "q_target": ctl["q_target"],
+            "step": step,
+            "rewards": rewards,
             "hist": hist,
         }
         critic = self._critic_obs(now, priv, new_info)
@@ -244,9 +295,16 @@ class LocoEnv:
         c = ctl["cmd_s"][:2]
         speed = jp.linalg.norm(c)
         cmd_dist = info["cmd_dist"] + speed * self.dt
-        prog_dist = info["prog_dist"] + jp.dot(priv["base_linvel"][:2], c) / jp.maximum(speed, 1e-6) * self.dt
+        prog_dist = (
+            info["prog_dist"]
+            + jp.dot(priv["base_linvel"][:2], c) / jp.maximum(speed, 1e-6) * self.dt
+        )
         new_info.update(level=info["level"], cmd_dist=cmd_dist, prog_dist=prog_dist)
-        level = self._next_level(info["level"], done, cmd_dist, prog_dist, k_reset) if self.curriculum else None
+        level = (
+            self._next_level(info["level"], done, cmd_dist, prog_dist, k_reset)
+            if self.curriculum
+            else None
+        )
 
         # auto-reset (brax style): swap in a fresh episode, keep terminal
         # reward/done/truncation and the final critic obs for bootstrap

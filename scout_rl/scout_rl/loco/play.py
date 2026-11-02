@@ -80,8 +80,13 @@ def main():
     p.add_argument("--open-loop", action="store_true")
     p.add_argument("--nominal", action="store_true")
     p.add_argument("--no-pad", action="store_true", help="ignore gamepads")
-    p.add_argument("--cmd", type=float, nargs=3, default=[0.4, 0.0, 0.0],
-                   help="initial keyboard command (a connected gamepad overrides it)")
+    p.add_argument(
+        "--cmd",
+        type=float,
+        nargs=3,
+        default=[0.4, 0.0, 0.0],
+        help="initial keyboard command (a connected gamepad overrides it)",
+    )
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
     if not args.open_loop:
@@ -125,13 +130,21 @@ def main():
     scale_i = [len(SCALES) - 1]
 
     def status(prefix=""):
-        print(f"{prefix}cmd vx={cmd[0]:+.2f} vy={cmd[1]:+.2f} wz={cmd[2]:+.2f} "
-              f"heading-hold={'on' if hold[0] else 'off'} speed-scale={SCALES[scale_i[0]]:.0%}",
-              flush=True)
+        print(
+            f"{prefix}cmd vx={cmd[0]:+.2f} vy={cmd[1]:+.2f} wz={cmd[2]:+.2f} "
+            f"heading-hold={'on' if hold[0] else 'off'} speed-scale={SCALES[scale_i[0]]:.0%}",
+            flush=True,
+        )
 
     def key(k):
-        idx = {KEY_W: (0, 0.1), KEY_S: (0, -0.1), KEY_A: (1, 0.1), KEY_D: (1, -0.1),
-               KEY_Q: (2, 0.1), KEY_E: (2, -0.1)}
+        idx = {
+            KEY_W: (0, 0.1),
+            KEY_S: (0, -0.1),
+            KEY_A: (1, 0.1),
+            KEY_D: (1, -0.1),
+            KEY_Q: (2, 0.1),
+            KEY_E: (2, -0.1),
+        }
         if k in idx:
             i, dv = idx[k]
             cmd[i] = np.clip(cmd[i] + dv, *lim[i])
@@ -160,16 +173,22 @@ def main():
     d = mujoco.MjData(m)
     next_t = time.perf_counter()
     with mujoco.viewer.launch_passive(m, d, key_callback=key) as viewer:
-        print("gamepad: left stick move, right stick X turn, B stand, Start reset, "
-              "LB/RB speed | keyboard: W/S/A/D/Q/E, Space, H, R", flush=True)
+        print(
+            "gamepad: left stick move, right stick X turn, B stand, Start reset, "
+            "LB/RB speed | keyboard: W/S/A/D/Q/E, Space, H, R",
+            flush=True,
+        )
         while viewer.is_running():
             joy = pad.poll() if pad is not None else None
             if joy is not None:  # a connected gamepad owns the command
                 if joy.scale_step:
                     scale_i[0] = int(np.clip(scale_i[0] + joy.scale_step, 0, len(SCALES) - 1))
                     status("speed scale -> ")
-                cmd[:] = 0.0 if joy.stand else stick_command(
-                    joy.lx, joy.ly, joy.rx, SCALES[scale_i[0]], *lim)
+                cmd[:] = (
+                    0.0
+                    if joy.stand
+                    else stick_command(joy.lx, joy.ly, joy.rx, SCALES[scale_i[0]], *lim)
+                )
                 want_reset[0] = want_reset[0] or joy.reset
 
             if want_reset[0]:

@@ -43,7 +43,7 @@ from dataclasses import asdict, replace
 import numpy as np
 import warp as wp
 
-wp.config.quiet = True  # no init banner or per-module "load ... took X ms" lines
+wp.config.log_level = wp.LOG_WARNING  # no init banner or per-module "load ... took X ms" lines
 wp.init()
 import jax
 import jax.numpy as jp

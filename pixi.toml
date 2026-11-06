@@ -36,6 +36,9 @@ ros-jazzy-depth-image-proc = ">=5.0.13,<6"
 ros-jazzy-livox-ros-driver2 = ">=1.2.4,<2"
 ruff = ">=0.17.3,<0.18"
 ros-jazzy-rko-lio = ">=0.4.2,<0.5"
+ros-jazzy-navigation2 = ">=1.3.13,<2"
+ros-jazzy-nav2-bringup = ">=1.3.13,<2"
+ros-jazzy-twist-mux = ">=4.5.0,<5"
 
 [activation]
 scripts = ["../../install/setup.sh"]

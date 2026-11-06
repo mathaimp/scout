@@ -13,6 +13,11 @@ The stick -> velocity mapping is scout_rl's (loco/joystick.stick_command:
 trained command limits, 12% radial deadzone, exactly 0 inside it so
 heading hold sees "not steering") — the same as the MuJoCo viewer. Axis
 and button indices default to the Xbox layout of the Linux joy driver.
+
+/cmd_vel is only published while the gamepad is in use (a stick outside its
+deadzone, or B held), then zeros for release_time after letting go, then
+nothing: a muxer (twist_mux) can hand control back to Nav2, and without one
+loco_node zeroes the command after its own timeout.
 """
 
 import numpy as np
@@ -32,6 +37,7 @@ class TeleopNode(Node):
         p = {
             "rate": 50.0,
             "joy_timeout": 0.5,
+            "release_time": 0.2,  # s of zero commands after the gamepad goes idle
             "heading_hold": True,
             "axis_lx": 0,
             "axis_ly": 1,
@@ -54,6 +60,7 @@ class TeleopNode(Node):
         self.joy = None
         self.t_joy = None
         self.prev_buttons = None
+        self.t_active = None  # last tick with a stick or B in use
 
         self.pub_cmd = self.create_publisher(Twist, "cmd_vel", 1)
         self.pub_mode = self.create_publisher(LocoMode, "loco/mode_request", 10)
@@ -108,7 +115,8 @@ class TeleopNode(Node):
         def get(i):
             return float(ax[i]) if i < len(ax) else 0.0
 
-        if self.button(self.joy, "btn_b"):
+        hold_b = self.button(self.joy, "btn_b")
+        if hold_b:
             cmd = np.zeros(3)
         else:  # joy: up/left = +1; stick_command expects GLFW signs (up/left = -1)
             cmd = stick_command(
@@ -118,6 +126,11 @@ class TeleopNode(Node):
                 SCALES[self.scale_i],
                 *self.lim,
             )
+        t = self.now()
+        if hold_b or np.any(cmd != 0.0):
+            self.t_active = t
+        elif self.t_active is None or t - self.t_active > self.p["release_time"]:
+            return  # idle: leave /cmd_vel to others
         msg = Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = (float(v) for v in cmd)
         self.pub_cmd.publish(msg)

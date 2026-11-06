@@ -8,7 +8,8 @@ ckpt: absolute, or relative to scout_rl/; unset = scout_rl's default policy
 
 Gamepad: A walk, B (hold) stand still, X e-stop, Start back to STANDBY
 (also re-arms after an e-stop), Y heading hold on/off, LB/RB speed scale,
-left stick move, right stick X turn.
+left stick move, right stick X turn. The gamepad overrides Nav2 through twist_mux
+(stick or B in use); Nav2 drives again 0.5 s after the sticks are released.
 """
 
 from launch import LaunchDescription
@@ -89,7 +90,31 @@ def generate_launch_description():
                 output="screen",
                 condition=IfCondition(joy),
                 parameters=[sim],
+                remappings=[("cmd_vel", "teleop/cmd_vel")],
                 additional_env=cpu_jax,
+            ),
+            # the only /cmd_vel publisher: the gamepad (teleop, only while a stick or B is in
+            # use) overrides Nav2 (scout_nav nav2.launch.py); each input lapses 0.5 s after
+            # its last message. E-stop and standby bypass it (/loco/mode_request)
+            Node(
+                package="twist_mux",
+                executable="twist_mux",
+                output="screen",
+                parameters=[
+                    sim,
+                    {
+                        "use_stamped": False,  # loco_node takes Twist
+                        "topics": {
+                            "joystick": {
+                                "topic": "teleop/cmd_vel",
+                                "timeout": 0.5,
+                                "priority": 100,
+                            },
+                            "navigation": {"topic": "nav/cmd_vel", "timeout": 0.5, "priority": 10},
+                        },
+                    },
+                ],
+                remappings=[("cmd_vel_out", "cmd_vel")],
             ),
         ]
     )

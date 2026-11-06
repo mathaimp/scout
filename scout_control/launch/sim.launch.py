@@ -1,7 +1,7 @@
 """Gazebo + the scout_rl locomotion stack, driven by a gamepad.
 
     ros2 launch scout_control sim.launch.py [ckpt:=checkpoints/<run>/ckpt_<steps>.npz] [gui:=false] [joy:=false]
-        [camera:=true] [lidar:=true]
+        [camera:=true] [lidar:=true] [world:=depot.world]
 
 ckpt: absolute, or relative to scout_rl/; unset = scout_rl's default policy
 (constants.DEFAULT_POLICY).
@@ -26,6 +26,7 @@ def generate_launch_description():
     joy = LaunchConfiguration("joy")
     camera = LaunchConfiguration("camera")
     lidar = LaunchConfiguration("lidar")
+    world = LaunchConfiguration("world")
     sim = {"use_sim_time": True}
     cpu_jax = {"JAX_PLATFORMS": "cpu"}
     return LaunchDescription(
@@ -44,13 +45,25 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "lidar", default_value="false", description="add the Livox Mid-360"
             ),
+            DeclareLaunchArgument(
+                "world",
+                default_value="empty.world",
+                description="world file in scout_gazebo/worlds",
+            ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     PathJoinSubstitution(
                         [FindPackageShare("scout_gazebo"), "launch", "gazebo.launch.py"]
                     )
                 ),
-                launch_arguments={"gui": gui, "camera": camera, "lidar": lidar}.items(),
+                launch_arguments={
+                    "gui": gui,
+                    "camera": camera,
+                    "lidar": lidar,
+                    "world": PathJoinSubstitution(
+                        [FindPackageShare("scout_gazebo"), "worlds", world]
+                    ),
+                }.items(),
             ),
             # the policy runs on CPU, as on the robot (and JAX would otherwise
             # preallocate most of the GPU that Gazebo renders with)

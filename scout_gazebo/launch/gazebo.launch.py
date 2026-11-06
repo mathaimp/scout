@@ -5,7 +5,6 @@ from launch import LaunchDescription
 from launch.actions import (
     AppendEnvironmentVariable,
     DeclareLaunchArgument,
-    ExecuteProcess,
     IncludeLaunchDescription,
     RegisterEventHandler,
 )
@@ -148,26 +147,19 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("camera")),
     )
 
-    load_joint_state_controller = ExecuteProcess(
-        cmd=[
-            "ros2",
-            "control",
-            "load_controller",
-            "--set-state",
-            "active",
+    # started once the robot is spawned; long timeouts because a heavy world (e.g. the
+    # Depot) stalls the sim for several seconds at startup, and the switch only happens
+    # while the sim steps
+    controller_spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=[
             "joint_state_broadcaster",
-        ],
-        output="screen",
-    )
-
-    load_forward_command_controller = ExecuteProcess(
-        cmd=[
-            "ros2",
-            "control",
-            "load_controller",
-            "--set-state",
-            "active",
             "gazebo_joint_controller",
+            "--switch-timeout",
+            "30",
+            "--service-call-timeout",
+            "30",
         ],
         output="screen",
     )
@@ -208,13 +200,7 @@ def generate_launch_description():
             RegisterEventHandler(
                 event_handler=OnProcessExit(
                     target_action=spawn_entity,
-                    on_exit=[load_joint_state_controller],
-                )
-            ),
-            RegisterEventHandler(
-                event_handler=OnProcessExit(
-                    target_action=load_joint_state_controller,
-                    on_exit=[load_forward_command_controller],
+                    on_exit=[controller_spawner],
                 )
             ),
         ]

@@ -1,0 +1,10 @@
+# RKO-LIO on the simulated Livox Mid-360 (livox_gz_sim). Flat keys, as RKO-LIO's launch file
+# reads them; unset keys keep its defaults (see share/rko_lio/config/ros_default.yaml).
+# Node parameters must be set here, not as launch arguments of an including launch file.
+lidar_topic: /livox/lidar        # PointCloud2, per-point `timestamp` (absolute ns, autodetected)
+imu_topic: /livox/imu_si         # livox/imu converted from g to m/s^2 by scout_nav imu_converter
+base_frame: base_link            # extrinsics come from TF (robot_state_publisher)
+odom_frame: odom                 # publishes TF odom -> base_link
+initialization_phase: true       # IMU bias and gravity from the first frames: start standing still
+publish_deskewed_scan: true
+use_sim_time: true

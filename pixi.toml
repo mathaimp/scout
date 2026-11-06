@@ -46,9 +46,8 @@ scripts = ["../../install/setup.sh"]
 [activation.env]
 GZ_SIM_SYSTEM_PLUGIN_PATH = "${PIXI_PROJECT_ROOT}/.pixi/envs/default/lib"
 TERM = "xterm-256color"
-# the desktop's QT_QPA_PLATFORMTHEME=gnome makes Qt load the nix qgnomeplatform plugin,
-# which builds a GTK3 colour dialog against this env's GTK; its GSettings schemas are not
-# compiled here, so GLib aborts and the Gazebo GUI dies at startup. Plain Qt theme instead
+# the desktop's gnome Qt theme opens a GTK dialog whose GSettings schemas this env lacks:
+# GLib aborts and the Gazebo GUI dies at startup
 QT_QPA_PLATFORMTHEME = ""
 XLA_FLAGS = '--xla_gpu_triton_gemm_any=true'
 # last, so it never shadows the nix libs: the NVIDIA GLX driver (nixglhost)

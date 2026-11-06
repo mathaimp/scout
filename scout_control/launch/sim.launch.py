@@ -93,9 +93,8 @@ def generate_launch_description():
                 remappings=[("cmd_vel", "teleop/cmd_vel")],
                 additional_env=cpu_jax,
             ),
-            # the only /cmd_vel publisher: the gamepad (teleop, only while a stick or B is in
-            # use) overrides Nav2 (scout_nav nav2.launch.py); each input lapses 0.5 s after
-            # its last message. E-stop and standby bypass it (/loco/mode_request)
+            # the only /cmd_vel publisher: the gamepad overrides Nav2 (scout_nav nav2.launch.py);
+            # e-stop and standby bypass it (/loco/mode_request)
             Node(
                 package="twist_mux",
                 executable="twist_mux",

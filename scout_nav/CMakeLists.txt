@@ -20,8 +20,12 @@ install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # no license headers in the sources, as in the other scout packages
+  # no copyright headers, as in the other scout packages; Python is checked by ruff
+  # (ruff.toml), whose style flake8 and pep257 contradict
   set(ament_cmake_copyright_FOUND TRUE)
+  set(ament_cmake_cpplint_FOUND TRUE)
+  set(ament_cmake_flake8_FOUND TRUE)
+  set(ament_cmake_pep257_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 endif()
 

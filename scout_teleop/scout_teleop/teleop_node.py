@@ -15,9 +15,8 @@ heading hold sees "not steering") — the same as the MuJoCo viewer. Axis
 and button indices default to the Xbox layout of the Linux joy driver.
 
 /cmd_vel is only published while the gamepad is in use (a stick outside its
-deadzone, or B held), then zeros for release_time after letting go, then
-nothing: a muxer (twist_mux) can hand control back to Nav2, and without one
-loco_node zeroes the command after its own timeout.
+deadzone, or B held), then zeros for release_time, then nothing, so twist_mux
+can hand control back to Nav2.
 """
 
 import numpy as np
@@ -106,7 +105,7 @@ class TeleopNode(Node):
             )
             self.get_logger().info(f"speed scale {SCALES[self.scale_i]:.0%}")
 
-    def tick(self):
+    def tick(self) -> None:
         # stale or missing joystick: send nothing (loco_node zeroes the command)
         if self.joy is None or self.now() - self.t_joy > self.p["joy_timeout"]:
             return

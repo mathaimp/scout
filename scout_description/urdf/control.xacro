@@ -175,4 +175,18 @@
     </plugin>
   </gazebo>
 
+  <!-- ground truth, for checking the lidar odometry: the exact base_link pose in the world
+       frame, bridged to ROS as ground_truth/odom (scout_gazebo/config/bridge.yaml). Its
+       Pose_V output stays on the Gazebo side, so it never adds TF next to the odometry's -->
+  <gazebo>
+    <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>world</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <odom_topic>/ground_truth/odom</odom_topic>
+      <tf_topic>/ground_truth/pose</tf_topic>
+      <odom_publish_frequency>100</odom_publish_frequency>
+      <dimensions>3</dimensions>
+    </plugin>
+  </gazebo>
+
 </robot>

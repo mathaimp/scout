@@ -57,4 +57,5 @@ LD_LIBRARY_PATH = "${LD_LIBRARY_PATH}:${PIXI_PROJECT_ROOT}/.pixi/envs/default/li
 jax = { version = ">=0.7.1, <0.8", extras = ["cuda12"] }
 mujoco-mjx = { version = ">=3.9.0, <4", extras = ["warp"] }
 optax = ">=0.2.8, <0.3"
+evo = ">=1.38.1, <2"
 

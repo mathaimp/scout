@@ -38,9 +38,9 @@ class GaitConfig:
     # ramps smoothly so starting/stopping never steps the targets
     act_on: float = 0.05  # command magnitude where activation is full
     act_rate: float = 4.0  # 1/s, activation ramp rate
-    # m per rad: |wz| counts as this much speed in the activation. 0.15 is the foot
-    # radius (foot speed), which leaves slow turns in place barely stepping
-    act_wz_weight: float = 0.15
+    # m per rad: |wz| counts as this much speed in the activation (and the reward's
+    # "moving" flag); the foot radius (0.15) left slow turns in place barely stepping
+    act_wz_weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,8 @@ class CommandConfig:
     # heading hold (loco/heading.py) on the BNO055 compass yaw; its small slow wz is
     # also covered by free-mode wz commands, so it needs only a modest share.
     p_heading: float = 0.3
+    p_turn: float = 0.1  # turn in place (vx = vy = 0); the rest is free (all three random)
+    turn_wz: tuple = (0.03, 0.8)  # rad/s, |wz| log-uniform in turn mode, so slow turns are common
     heading_kp: float = 1.0  # rad/s per rad of heading error
     heading_wz_max: float = 0.3  # rad/s, correction cap (gentle, never sharp)
     heading_deadband: float = 0.035  # rad (2°), ignore smaller errors
@@ -117,7 +119,7 @@ class LocoConfig:
     history: int = 15  # actor observation history (0.3 s at 50 Hz)
 
     track_sigma_lin: float = 0.1  # exp kernel on squared xy velocity error
-    track_sigma_ang: float = 0.25
+    track_sigma_ang: float = 0.1  # tight enough that ignoring a slow turn costs reward
     soft_limit: float = 0.95  # fraction of joint range before penalty
 
     # termination

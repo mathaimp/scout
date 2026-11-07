@@ -27,6 +27,12 @@ ACTION_SIZE = 14  # [df, dh, 4 x (dx, dy, dz)]
 OBS_SIZE = 38
 
 
+def command_speed(cmd, gait):
+    """Motion a command asks for (m/s-like), for gait activation and the reward's
+    "moving" flag: |v_xy| + act_wz_weight * |wz|. cmd: (..., 3)."""
+    return jp.linalg.norm(cmd[..., :2], axis=-1) + gait.act_wz_weight * jp.abs(cmd[..., 2])
+
+
 class Controller:
     def __init__(self, cfg: LocoConfig, mj_model: mujoco.MjModel):
         self.cfg = cfg
@@ -92,8 +98,7 @@ class Controller:
         cmd_s = state["cmd_s"] + jp.clip(cmd_eff - state["cmd_s"], -ramp, ramp)
 
         # gait activation: lift feet only when motion is commanded
-        speed = jp.linalg.norm(cmd_s[:2]) + g.act_wz_weight * jp.abs(cmd_s[2])
-        lvl_target = jp.clip(speed / g.act_on, 0.0, 1.0)
+        lvl_target = jp.clip(command_speed(cmd_s, g) / g.act_on, 0.0, 1.0)
         lvl = state["act_level"] + jp.clip(
             lvl_target - state["act_level"], -g.act_rate * self.dt, g.act_rate * self.dt
         )

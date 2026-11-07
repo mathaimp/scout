@@ -26,7 +26,7 @@ import numpy as np
 from scout_rl import constants as C
 from scout_rl.loco import heading as heading_fn
 from scout_rl.loco.config import LocoConfig
-from scout_rl.loco.controller import ACTION_SIZE, OBS_SIZE, Controller
+from scout_rl.loco.controller import ACTION_SIZE, OBS_SIZE, Controller, command_speed
 from scout_rl.sim.core import Sim, SimState
 
 EST_SIZE = 8
@@ -93,7 +93,7 @@ class LocoEnv:
 
     def _sample_command(self, rng):
         c = self.cfg.cmd
-        k = jax.random.split(rng, 6)
+        k = jax.random.split(rng, 8)
         vx = jax.random.uniform(k[0], minval=c.vx_range[0], maxval=c.vx_range[1])
         vy = jax.random.uniform(k[1], minval=c.vy_range[0], maxval=c.vy_range[1])
         wz = jax.random.uniform(k[2], minval=c.wz_range[0], maxval=c.wz_range[1])
@@ -101,20 +101,17 @@ class LocoEnv:
         # error a disturbance leaves right after latching)
         offset = jax.random.uniform(k[3], minval=-c.heading_offset, maxval=c.heading_offset)
         u = jax.random.uniform(k[4])
-        # modes: 0 free, 1 zero, 2 straight, 3 heading
-        mode = jp.where(
-            u < c.p_zero,
-            1,
-            jp.where(
-                u < c.p_zero + c.p_straight,
-                2,
-                jp.where(u < c.p_zero + c.p_straight + c.p_heading, 3, 0),
-            ),
-        )
+        # modes: 0 free, 1 zero, 2 straight, 3 heading, 4 turn in place
+        edges = jp.cumsum(jp.array([c.p_zero, c.p_straight, c.p_heading, c.p_turn]))
+        mode = jp.where(u < edges[-1], jp.searchsorted(edges, u, side="right") + 1, 0)
+        log_lo, log_hi = jp.log(c.turn_wz[0]), jp.log(c.turn_wz[1])
+        wz_turn = jp.exp(jax.random.uniform(k[6], minval=log_lo, maxval=log_hi))
+        wz_turn = jp.where(jax.random.bernoulli(k[7]), wz_turn, -wz_turn)
         cmd = jp.array([vx, vy, wz])
         cmd = jp.where(mode == 1, 0.0, cmd)
         cmd = jp.where(mode == 2, cmd * jp.array([1.0, 0.0, 0.0]), cmd)
         cmd = jp.where(mode == 3, cmd * jp.array([1.0, 1.0, 0.0]), cmd)  # user doesn't steer
+        cmd = jp.where(mode == 4, jp.array([0.0, 0.0, wz_turn]), cmd)
         steps = jax.random.uniform(k[5], minval=c.resample_s[0], maxval=c.resample_s[1]) / self.dt
         return cmd, mode, offset, steps.astype(jp.int32)
 
@@ -332,7 +329,7 @@ class LocoEnv:
         """a: the clipped action the robot executed; raw: the policy output."""
         cfg = self.cfg
         v, w = priv["base_linvel"], priv["base_angvel"]
-        moving = (jp.linalg.norm(cmd_s[:2]) + 0.15 * jp.abs(cmd_s[2])) > 0.02
+        moving = command_speed(cmd_s, cfg.gait) > 0.02
         q = priv["joint_pos"]
         contact = priv["foot_contact"]
         return {

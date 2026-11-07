@@ -496,10 +496,42 @@ def check_stand_rewards():
     c, h = terms([1, 1, 1, 0], env.h_nom + 0.012, stand)
     assert c == 1.0 and abs(h - 0.012) < 1e-6, (c, h)
     assert terms([1, 1, 1, 0], env.h_nom + 0.012, walk) == (0.0, 0.0)  # walking: off
+    slow_turn = [0.0, 0.0, 0.05]  # the gait steps for it, so it is not standing
+    assert terms([1, 1, 1, 0], env.h_nom + 0.012, slow_turn) == (0.0, 0.0)
     w = env.cfg.rewards
     print(
         f"stand reward check ok: one foot up {w['stand_contact']:+.2f}/s, 12 mm too tall {w['stand_height'] * 0.012:+.2f}/s, "
-        f"off while walking"
+        f"off while walking or turning in place"
+    )
+
+
+def check_command_modes():
+    # command sampling: mode shares as configured; turn mode is a pure turn in place
+    # with |wz| log-uniform over CommandConfig.turn_wz
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.env import LocoEnv
+
+    env = LocoEnv(LocoConfig(), 1)
+    c = env.cfg.cmd
+    n = 20000
+    cmd, mode, _, _ = jax.jit(jax.vmap(env._sample_command))(
+        jax.random.split(jax.random.PRNGKey(0), n)
+    )
+    cmd, mode = np.asarray(cmd), np.asarray(mode)
+    shares = [np.mean(mode == m) for m in range(5)]
+    want = [1 - c.p_zero - c.p_straight - c.p_heading - c.p_turn, c.p_zero, c.p_straight]
+    want += [c.p_heading, c.p_turn]
+    assert np.allclose(shares, want, atol=0.015), (shares, want)
+    turn = cmd[mode == 4]
+    assert np.all(turn[:, :2] == 0.0)
+    wz = np.abs(turn[:, 2])
+    assert wz.min() >= c.turn_wz[0] * 0.999 and wz.max() <= c.turn_wz[1] * 1.001
+    median = np.sqrt(c.turn_wz[0] * c.turn_wz[1])  # of a log-uniform
+    assert abs(np.median(wz) / median - 1) < 0.1, (np.median(wz), median)
+    assert abs(np.mean(turn[:, 2] > 0) - 0.5) < 0.05
+    print(
+        f"command mode check ok: free/zero/straight/heading/turn {' '.join(f'{s:.2f}' for s in shares)}; "
+        f"turn |wz| {wz.min():.3f}..{wz.max():.2f} rad/s, median {np.median(wz):.3f}"
     )
 
 
@@ -726,6 +758,7 @@ def main():
     check_terrain_env()
     check_curriculum()
     check_stand_rewards()
+    check_command_modes()
     check_runtime_parity()
     print("\nall loco checks passed")
 

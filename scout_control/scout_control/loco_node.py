@@ -4,7 +4,8 @@
     ros2 run scout_control loco_node [--ros-args -p ckpt:=checkpoints/<run>/ckpt_<steps>.npz]
 
 ckpt: absolute, or relative to scout_rl/ (or the current directory); unset
-= scout_rl's default policy (constants.DEFAULT_POLICY).
+= scout_rl's default policy (constants.DEFAULT_POLICY). act_wz_weight (default
+1.0): gait activation per rad/s of turn, overriding the checkpoint's value.
 
 Subscribes  /cmd_vel (geometry_msgs/Twist: linear.x, linear.y, angular.z)
             /imu (sensor_msgs/Imu: orientation + angular_velocity)
@@ -38,6 +39,9 @@ class LocoNode(Node):
         self.declare_parameter("cmd_timeout", 0.5)  # s without /cmd_vel -> zero command
         self.declare_parameter("imu_timeout", 0.1)  # s without /imu while walking -> ESTOP
         self.declare_parameter("fall_tilt_deg", 45.0)
+        # overrides the checkpoint's gait: policies trained at 0.15 barely step for
+        # slow turns in place (config.gait_from_ckpt)
+        self.declare_parameter("act_wz_weight", 1.0)
         try:
             ckpt = C.resolve_ckpt(self.get_parameter("ckpt").value)
         except FileNotFoundError as e:
@@ -47,7 +51,7 @@ class LocoNode(Node):
         self.imu_timeout = float(self.get_parameter("imu_timeout").value)
 
         self.get_logger().info(f"loading policy {ckpt}")
-        self.rt = Runtime(ckpt)
+        self.rt = Runtime(ckpt, act_wz_weight=float(self.get_parameter("act_wz_weight").value))
         cmd_cfg = self.rt.cfg.cmd
         self.cmd_lo = np.array([cmd_cfg.vx_range[0], cmd_cfg.vy_range[0], cmd_cfg.wz_range[0]])
         self.cmd_hi = np.array([cmd_cfg.vx_range[1], cmd_cfg.vy_range[1], cmd_cfg.wz_range[1]])

@@ -418,14 +418,14 @@ def _jsonable(x):
     return x
 
 
-def run_group(name, ckpt, per, outdir):
+def run_group(name, ckpt, per, outdir, act_wz_weight=None):
     from scout_rl.loco.config import gait_from_ckpt
     from scout_rl.loco.env import LocoEnv
     from scout_rl.loco.evaluate import rollout, summarize
     from scout_rl.loco.networks import load_actor
 
     g = GROUPS[name]
-    cfg = gait_from_ckpt(group_config(g), ckpt)  # the generator rows run on the same gait
+    cfg = gait_from_ckpt(group_config(g), ckpt, act_wz_weight)  # generator rows: same gait
     n = per * 4 * len(C_SCHEDULES) if g.get("schedule") else len(g["scen"]) * len(g["cmds"]) * per
     env = LocoEnv(cfg, n)
     if g.get("schedule"):
@@ -473,6 +473,9 @@ def main():
     p.add_argument("--groups", default=",".join(GROUPS), help=f"subset of {','.join(GROUPS)}")
     p.add_argument("--per", type=int, default=8, help="envs per scenario x command (C uses 4x)")
     p.add_argument("--outdir", default="")
+    p.add_argument(
+        "--act-wz-weight", type=float, default=None, help="override the checkpoint's gait value"
+    )
     p.add_argument("--_one", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args()
 
@@ -485,7 +488,7 @@ def main():
     assert not unknown, f"unknown groups {unknown}; choose from {list(GROUPS)}"
 
     if args._one:
-        run_group(groups[0], args.ckpt, args.per, outdir)
+        run_group(groups[0], args.ckpt, args.per, outdir, args.act_wz_weight)
         return
     for gname in groups:  # one subprocess per group (GPU memory)
         print(f"=== group {gname}: {GROUPS[gname]['desc']}", flush=True)
@@ -504,6 +507,7 @@ def main():
                 outdir,
                 "--_one",
             ]
+            + ([] if args.act_wz_weight is None else ["--act-wz-weight", str(args.act_wz_weight)])
         )
         if r.returncode != 0:
             print(f"group {gname} FAILED (exit {r.returncode})", flush=True)

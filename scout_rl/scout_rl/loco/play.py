@@ -88,6 +88,9 @@ def main():
         help="initial keyboard command (a connected gamepad overrides it)",
     )
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument(
+        "--act-wz-weight", type=float, default=None, help="override the checkpoint's gait value"
+    )
     args = p.parse_args()
     if not args.open_loop:
         from scout_rl.constants import resolve_ckpt
@@ -107,7 +110,7 @@ def main():
     if not args.open_loop:
         from scout_rl.loco.config import gait_from_ckpt
 
-        cfg = gait_from_ckpt(cfg, args.ckpt)
+        cfg = gait_from_ckpt(cfg, args.ckpt, args.act_wz_weight)
     env = LocoEnv(cfg, 1)
     step = jax.jit(env.step)
     reset = jax.jit(env.reset)

@@ -92,7 +92,7 @@ class Controller:
         cmd_s = state["cmd_s"] + jp.clip(cmd_eff - state["cmd_s"], -ramp, ramp)
 
         # gait activation: lift feet only when motion is commanded
-        speed = jp.linalg.norm(cmd_s[:2]) + 0.15 * jp.abs(cmd_s[2])
+        speed = jp.linalg.norm(cmd_s[:2]) + g.act_wz_weight * jp.abs(cmd_s[2])
         lvl_target = jp.clip(speed / g.act_on, 0.0, 1.0)
         lvl = state["act_level"] + jp.clip(
             lvl_target - state["act_level"], -g.act_rate * self.dt, g.act_rate * self.dt
@@ -121,6 +121,7 @@ class Controller:
         cmds = state["cmd_s"] + w * (cmd_new - state["cmd_s"])  # (n, 3)
         lvls = state["act_level"] + w[:, 0] * (lvl_new - state["act_level"])  # (n,)
 
+        # cadence follows foot speed (0.15 m: the foot radius), not the activation weight
         speed = jp.linalg.norm(cmds[:, :2], axis=-1) + 0.15 * jp.abs(cmds[:, 2])
         f = g.f0 + g.f_gain * speed + g.df_max * acts[:, 0]
         phis = state["phi"] + jp.cumsum(f) * self.dt_phys

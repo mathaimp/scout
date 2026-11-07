@@ -3,6 +3,7 @@
     python -m scout_rl.loco.evaluate --ckpt checkpoints/<run>/ckpt_<steps>.npz [--out FILE]
     python -m scout_rl.loco.evaluate --open-loop          # generator alone
     python -m scout_rl.loco.evaluate --ckpt ... --terrain # per level, held-out rough map
+    python -m scout_rl.loco.evaluate --ckpt ... --turn    # yaw-rate tracking, slow turns
 
 All metrics come from the simulated robot (never from the controller),
 so any controller (policy or bare generator) is measured identically:
@@ -15,6 +16,9 @@ so any controller (policy or bare generator) is measured identically:
   slip     mean stance-foot speed (m/s)
 and, for standing, the body height and the fraction of time each foot is in
 contact (a lifted foot = a three-legged "tripod" stance).
+
+--turn measures yaw-rate tracking (achieved / commanded wz), mostly turning in
+place at small rates, in a separate table so the walking means stay comparable.
 
 --terrain spawns the robots on each difficulty level of a held-out terrain
 map (seed EVAL_TERRAIN_SEED, never used for training), facing along their row
@@ -53,6 +57,17 @@ COMMANDS = [
     ("yaw .5", [0.0, 0.0, 0.5], False),
 ]
 TERRAIN_COMMANDS = [COMMANDS[0], COMMANDS[2], COMMANDS[-1]]  # stand, fwd .3 hdg, yaw .5
+TURN_COMMANDS = [
+    ("yaw .05", [0.0, 0.0, 0.05], False),
+    ("yaw .1", [0.0, 0.0, 0.1], False),
+    ("yaw -.1", [0.0, 0.0, -0.1], False),
+    ("yaw .15", [0.0, 0.0, 0.15], False),
+    ("yaw .2", [0.0, 0.0, 0.2], False),
+    ("yaw .3", [0.0, 0.0, 0.3], False),
+    ("yaw .5", [0.0, 0.0, 0.5], False),
+    ("fwd .3 yaw .1", [0.3, 0.0, 0.1], False),
+    ("fwd .3 yaw .4", [0.3, 0.0, 0.4], False),
+]
 EVAL_TERRAIN_SEED = 1000  # training maps use the training seed (0, 1, ...)
 
 
@@ -288,16 +303,43 @@ def print_rows(title, rows, h_nom=None):
     return text
 
 
-def eval_loco(cfg, n_per, policy=None, title="loco"):
-    """-> (rows, printed table text)."""
+def print_turn_rows(title, rows, cmds):
+    """Yaw-rate table; returns its text (for --out)."""
+    lines = [
+        f"[{title}: turning]",
+        f"  {'cmd':13s} {'fall%':>5s} {'wz cmd':>6s} {'wz':>6s} {'ratio':>6s} {'vx':>6s} {'err_wz':>6s}",
+    ]
+    for r, c in zip(rows, cmds, strict=True):
+        lines.append(
+            f"  {r['cmd']:13s} {r['fall']:5.1f} {c[2]:+6.2f} {r['wz']:+6.2f} "
+            f"{r['wz'] / c[2]:6.2f} {r['vx']:+6.2f} {r['err_wz']:6.3f}"
+        )
+    text = "\n".join(lines)
+    print("\n" + text, flush=True)
+    return text
+
+
+def _run_commands(cfg, n_per, policy, commands):
+    """n_per envs per (label, command, hold) entry. -> (rows, env)."""
     from scout_rl.loco.env import LocoEnv
 
-    labels = [c[0] for c in COMMANDS for _ in range(n_per)]
-    cmds = np.array([c[1] for c in COMMANDS for _ in range(n_per)], np.float32)
-    hold = np.array([c[2] for c in COMMANDS for _ in range(n_per)])
+    labels = [c[0] for c in commands for _ in range(n_per)]
+    cmds = np.array([c[1] for c in commands for _ in range(n_per)], np.float32)
+    hold = np.array([c[2] for c in commands for _ in range(n_per)])
     env = LocoEnv(cfg, len(labels))
-    rows = summarize(rollout(env, policy, lambda t: cmds, hold), labels, cmds)
+    return summarize(rollout(env, policy, lambda t: cmds, hold), labels, cmds), env
+
+
+def eval_loco(cfg, n_per, policy=None, title="loco"):
+    """-> (rows, printed table text)."""
+    rows, env = _run_commands(cfg, n_per, policy, COMMANDS)
     return rows, print_rows(title, rows, env.h_nom)
+
+
+def eval_turn(cfg, n_per, policy=None, title="loco"):
+    """Yaw-rate tracking on TURN_COMMANDS. -> (rows, printed table text)."""
+    rows, _ = _run_commands(cfg, n_per, policy, TURN_COMMANDS)
+    return rows, print_turn_rows(title, rows, [c[1] for c in TURN_COMMANDS])
 
 
 def eval_terrain(cfg, n_per, policy=None, title="loco"):
@@ -368,6 +410,9 @@ def main():
         action="store_true",
         help="per-level table on the held-out terrain map instead of the flat commands",
     )
+    p.add_argument(
+        "--turn", action="store_true", help="yaw-rate table (slow turns) instead of the walk table"
+    )
     p.add_argument("--nominal", action="store_true", help="no randomization/pushes")
     p.add_argument(
         "--v2-conditions",
@@ -375,6 +420,9 @@ def main():
         help="evaluate under loco_v2's training randomization (the normal-controls bar)",
     )
     p.add_argument("--out", default="", help="also write the table(s) to this file")
+    p.add_argument(
+        "--act-wz-weight", type=float, default=None, help="override the checkpoint's gait value"
+    )
     args = p.parse_args()
 
     cfg = LocoConfig()
@@ -386,7 +434,7 @@ def main():
         cfg = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
     if args.per_cmd is None:
         args.per_cmd = 64 if args.terrain else 32
-    run = eval_terrain if args.terrain else eval_loco
+    run = eval_terrain if args.terrain else eval_turn if args.turn else eval_loco
     tables = []
     if args.open_loop:
         tables.append(run(cfg, args.per_cmd, None, "generator only (zero action)")[1])
@@ -395,7 +443,7 @@ def main():
 
         tables.append(
             run(
-                gait_from_ckpt(cfg, args.ckpt),
+                gait_from_ckpt(cfg, args.ckpt, args.act_wz_weight),
                 args.per_cmd,
                 load_loco_policy(args.ckpt),
                 f"policy {args.ckpt}",
@@ -404,7 +452,7 @@ def main():
     if args.out and tables:
         flags = " ".join(
             f"--{k.replace('_', '-')}"
-            for k in ("v2_conditions", "nominal", "open_loop", "terrain")
+            for k in ("v2_conditions", "nominal", "open_loop", "terrain", "turn")
             if getattr(args, k)
         )
         with open(args.out, "w") as f:

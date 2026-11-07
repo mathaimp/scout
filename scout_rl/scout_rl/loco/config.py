@@ -38,6 +38,9 @@ class GaitConfig:
     # ramps smoothly so starting/stopping never steps the targets
     act_on: float = 0.05  # command magnitude where activation is full
     act_rate: float = 4.0  # 1/s, activation ramp rate
+    # m per rad: |wz| counts as this much speed in the activation. 0.15 is the foot
+    # radius (foot speed), which leaves slow turns in place barely stepping
+    act_wz_weight: float = 0.15
 
 
 @dataclass(frozen=True)
@@ -170,13 +173,16 @@ class PPOConfig:
 
 # gait fields added after older runs were trained, at the value those runs used
 # (their config.json lacks the key)
-LEGACY_GAIT = {"stand_res_frac": 1.0, "dh_up": 0.5}
+LEGACY_GAIT = {"stand_res_frac": 1.0, "dh_up": 0.5, "act_wz_weight": 0.15}
 
 
-def gait_from_ckpt(cfg: LocoConfig, ckpt: str) -> LocoConfig:
+def gait_from_ckpt(cfg: LocoConfig, ckpt: str, act_wz_weight: float | None = None) -> LocoConfig:
     """`cfg` with the gait the checkpoint was trained with (from config.json in
     its folder), so a policy always runs on its own trajectory generator: gait
-    changes in this file must not silently change older policies."""
+    changes in this file must not silently change older policies.
+
+    act_wz_weight overrides the saved value: policies trained at 0.15 turn
+    slowly in place only with a higher one (08_NAV2_SIM.md)."""
     path = os.path.join(os.path.dirname(os.path.abspath(ckpt)), "config.json")
     if not os.path.isfile(path):
         warnings.warn(f"{path} missing: running {ckpt} with the legacy gait defaults", stacklevel=2)
@@ -189,6 +195,8 @@ def gait_from_ckpt(cfg: LocoConfig, ckpt: str) -> LocoConfig:
         **LEGACY_GAIT,
         **{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in known},
     }
+    if act_wz_weight is not None:
+        kw["act_wz_weight"] = act_wz_weight
     return replace(cfg, gait=replace(cfg.gait, **kw))
 
 

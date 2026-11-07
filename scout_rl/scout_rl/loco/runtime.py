@@ -33,15 +33,24 @@ def f32(x):
 
 class Runtime:
     def __init__(
-        self, ckpt: str | None = None, cfg: LocoConfig | None = None, params=None, norm=None
+        self,
+        ckpt: str | None = None,
+        cfg: LocoConfig | None = None,
+        params=None,
+        norm=None,
+        act_wz_weight: float | None = None,
     ):
         """Policy from `ckpt` (with the gait it was trained with; relative paths
         and the default as in constants.resolve_ckpt), or from (params, norm)
-        directly (tests)."""
+        directly (tests). act_wz_weight: see config.gait_from_ckpt."""
         if params is None:
             ckpt = C.resolve_ckpt(ckpt)
         if cfg is None:
-            cfg = gait_from_ckpt(LocoConfig(), ckpt) if ckpt is not None else LocoConfig()
+            cfg = (
+                gait_from_ckpt(LocoConfig(), ckpt, act_wz_weight)
+                if ckpt is not None
+                else LocoConfig()
+            )
         self.cfg = cfg
         self.ctrl = Controller(self.cfg, mujoco.MjModel.from_xml_path(C.SCENE_XML))
         if params is None:

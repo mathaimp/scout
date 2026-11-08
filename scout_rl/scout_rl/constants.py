@@ -9,7 +9,7 @@ SCENE_XML = str(ROOT / "assets" / "worlds" / "plane.xml")
 # links the package there, so ROS nodes find it too
 PKG_ROOT = ROOT.parent
 # the policy used when none is given (Runtime, play, loco_node, sim.launch.py)
-DEFAULT_POLICY = "checkpoints/loco_v7_16k/ckpt_799801344.npz"
+DEFAULT_POLICY = "checkpoints/loco_v13_ft_s0/ckpt_199950336.npz"
 
 
 def resolve_ckpt(ckpt: str | None = None) -> str:

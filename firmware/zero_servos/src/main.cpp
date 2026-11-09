@@ -41,6 +41,8 @@ void setup()
     const int us = to_us(j.deg);
     servos[i].setPeriodHertz(50);
     servos[i].attach(j.pin, static_cast<int>(kMinUs), static_cast<int>(kMaxUs));
+    // after attach(), which resets it: the default 10 bits round pulses to 19.5 us (2.6 deg) at 50 Hz
+    servos[i].setTimerWidth(16);
     servos[i].writeMicroseconds(us);
     Serial.printf("%-12s pin %2d  %6.1f deg  %4d us\n", j.name, j.pin, j.deg, us);
   }

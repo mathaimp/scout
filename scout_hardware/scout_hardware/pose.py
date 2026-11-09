@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Move the robot to a named pose through the ESP32 firmware (scout/joint_goal).
 
-    ros2 run scout_hardware pose stand [--duration 3.0]
+    ros2 run scout_hardware pose stand [--duration 1.0]
     ros2 run scout_hardware pose lie
 
 The firmware moves every joint linearly to the pose over the duration (firmware/scout_esp32).
@@ -29,7 +29,12 @@ POSES = {
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("pose", choices=list(POSES))
-    p.add_argument("--duration", type=float, default=3.0, help="seconds to reach the pose")
+    p.add_argument(
+        "--duration",
+        type=float,
+        default=1.0,
+        help="seconds to reach the pose (slower moves look jerky: below the servo deadband per frame)",
+    )
     p.add_argument("--wait", type=float, default=10.0, help="seconds to wait for the ESP32")
     args, ros_args = p.parse_known_args()
     if args.duration <= 0:

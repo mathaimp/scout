@@ -5,11 +5,12 @@
 //   out scout/servo_us    std_msgs/UInt16MultiArray   commanded pulse widths at 10 Hz (dry-run check)
 //
 // Boots into the lie-down pose and holds it. There is no position feedback, so the first pulse moves the servos
-// there at full speed: switch on with the robot lying down. Every servo moves linearly from where it is to its
-// goal over T, capped at kMaxSpeed. If the micro-ROS agent is lost, the robot lies down over kLieDownS.
+// there at full speed: switch on with the robot lying down. Every servo moves from where it is to its goal over T,
+// capped at kMaxSpeed: with a minimum-jerk profile for moves of kEaseMinS or longer (poses), linearly for shorter
+// ones (streamed targets, which must not stop at every segment). If the micro-ROS agent is lost, the robot lies
+// down over kLieDownS.
 
 #include <Arduino.h>
-#include <ESP32Servo.h>
 #include <micro_ros_platformio.h>
 #include <rcl/rcl.h>
 #include <rclc/executor.h>
@@ -43,7 +44,14 @@ constexpr float kRangeDeg = 270.0f;
 constexpr float kDegPerRad = 57.29578f;
 constexpr float kMaxSpeed = 1500.0f / kDegPerRad;  // rad/s on any joint, whatever T asks for
 constexpr float kLieDownS = 4.0f;
-constexpr int kServoPeriodMs = 5;
+constexpr float kEaseMinS = 0.1f;
+// DS3235 accepts up to ~330 Hz; at 50 Hz slow moves step in 20 ms stairs near the servo deadband and jitter
+constexpr int kPwmHz = 300;
+constexpr int kServoPeriodMs = 3;  // a fresh target for every PWM frame
+// LEDC hardware PWM, one fixed channel per servo, all set up once with the same frequency and resolution (the
+// channels share timers). 16 bits: 0.05 us steps at 300 Hz.
+constexpr int kPwmBits = 16;
+constexpr float kTicksPerUs = (1u << kPwmBits) * kPwmHz * 1e-6f;
 
 struct Goal
 {
@@ -51,7 +59,6 @@ struct Goal
   float duration;  // s
 };
 
-Servo servos[kN];
 portMUX_TYPE goal_lock = portMUX_INITIALIZER_UNLOCKED;
 Goal pending_goal;
 bool goal_pending = false;
@@ -62,10 +69,16 @@ float clamp_joint(int i, float q)
   return std::min(std::max(q, kLo[i % 3]), kHi[i % 3]);
 }
 
-uint16_t to_us(int i, float q)
+float to_us(int i, float q)
 {
   const float deg = std::min(std::max(kHomeDeg[i] + kSign[i] * q * kDegPerRad, 0.0f), kRangeDeg);
-  return static_cast<uint16_t>(std::lround(kMinUs + (kMaxUs - kMinUs) * deg / kRangeDeg));
+  return kMinUs + (kMaxUs - kMinUs) * deg / kRangeDeg;
+}
+
+void write_servo(int i, float us)
+{
+  ledcWrite(i, static_cast<uint32_t>(std::lround(us * kTicksPerUs)));
+  servo_us[i] = static_cast<uint16_t>(std::lround(us));
 }
 
 void set_goal(const float * q, float duration)
@@ -110,13 +123,13 @@ void servo_task(void *)
       duration = g.duration;
       t0 = micros();
     }
-    const float s = duration > 0.0f ? std::min((micros() - t0) * 1e-6f / duration, 1.0f) : 1.0f;
+    const float t = duration > 0.0f ? std::min((micros() - t0) * 1e-6f / duration, 1.0f) : 1.0f;
+    // minimum jerk: zero velocity and acceleration at both ends
+    const float s = duration >= kEaseMinS ? t * t * t * (10.0f + t * (6.0f * t - 15.0f)) : t;
     for (int i = 0; i < kN; ++i) {
       const float target = start[i] + (goal[i] - start[i]) * s;
       cmd[i] += std::min(std::max(target - cmd[i], -max_step), max_step);
-      const uint16_t us = to_us(i, cmd[i]);
-      servos[i].writeMicroseconds(us);
-      servo_us[i] = us;
+      write_servo(i, to_us(i, cmd[i]));
     }
   }
 }
@@ -223,11 +236,9 @@ void setup()
   us_msg.data.size = 0;
 
   for (int i = 0; i < kN; ++i) {
-    servos[i].setPeriodHertz(50);
-    servos[i].attach(kPins[i], static_cast<int>(kMinUs), static_cast<int>(kMaxUs));
-    const uint16_t us = to_us(i, kLie[i]);
-    servos[i].writeMicroseconds(us);
-    servo_us[i] = us;
+    ledcSetup(i, kPwmHz, kPwmBits);
+    ledcAttachPin(kPins[i], i);
+    write_servo(i, to_us(i, kLie[i]));
   }
   // core 0: loop() and micro-ROS run on core 1
   xTaskCreatePinnedToCore(servo_task, "servos", 4096, nullptr, 2, nullptr, 0);

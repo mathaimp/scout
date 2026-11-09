@@ -39,6 +39,11 @@ ros-jazzy-rko-lio = ">=0.4.2,<0.5"
 ros-jazzy-navigation2 = ">=1.3.13,<2"
 ros-jazzy-nav2-bringup = ">=1.3.13,<2"
 ros-jazzy-twist-mux = ">=4.5.0,<5"
+curl = ">=8.23.0,<9"
+clang-tools = ">=23.1.4,<24"
+flex = ">=2.6.4,<3"
+bison = ">=3.8.2,<4"
+vcstool = ">=1.1.7,<2"
 
 [activation]
 scripts = ["../../install/setup.sh"]
@@ -60,4 +65,33 @@ jax = { version = ">=0.7.1, <0.8", extras = ["cuda12"] }
 mujoco-mjx = { version = ">=3.9.0, <4", extras = ["warp"] }
 optax = ">=0.2.8, <0.3"
 evo = ">=1.38.1, <2"
+
+# ESP32 firmware tools in their own environment (`pixi run -e firmware pio ...`): PlatformIO
+# pins click < 8.1.8, which conflicts with wandb in the default one. micro_ros_platformio pip-installs
+# its build tools (empy 3.3.4, ...) here, which need pip and Python 3.12
+# cmake 3.31: micro-ROS packages declare CMake versions that CMake 4 rejects.
+# gcc / gxx / binutils: micro-ROS builds host-side tools first and merges its static libraries with ar.
+[feature.firmware.dependencies]
+platformio = ">=6.2,<7"
+pip = ">=26.2.2,<27"
+python = "3.12.*"
+cmake = "3.31.*"
+make = ">=4.4.1,<5"
+git = ">=2.56.0,<3"
+gcc = ">=16.2.0,<16.3"
+gxx = ">=16.2.0,<16.3"
+binutils = ">=2.46.1,<3"
+
+# env -i: variables inherited from an activated default shell (CFLAGS, PYTHONPATH) break the ESP32
+# cross build and let pip reach the default environment; system tools (sh) stay on PATH after ours
+[feature.firmware.tasks.esp32-build]
+cmd = "env -i HOME=$HOME PATH=$CONDA_PREFIX/bin:/run/current-system/sw/bin:/usr/bin:/bin pio run"
+cwd = "firmware/scout_esp32"
+
+[feature.firmware.tasks.esp32-upload]
+cmd = "env -i HOME=$HOME PATH=$CONDA_PREFIX/bin:/run/current-system/sw/bin:/usr/bin:/bin pio run -t upload"
+cwd = "firmware/scout_esp32"
+
+[environments]
+firmware = { features = ["firmware"], no-default-feature = true }
 

@@ -15,3 +15,5 @@
 MUJOCO_LOG.TXT
 MJDATA.TXT
 .cache/
+# PlatformIO build output and downloaded libraries
+**/.pio/

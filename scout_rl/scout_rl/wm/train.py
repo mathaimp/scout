@@ -66,6 +66,9 @@ class TrainConfig:
     buffer_steps: int = 600  # periods kept per env for the model
     action_noise: float = 0.6  # std of the noisiest env
     command_s: tuple = (1.0, 5.0)  # s between commands; changes need more practice than cruising
+    # calibration errors of the robots with noise and strong pushes reach up to this multiple of
+    # the usual range, so that a badly calibrated robot still walks
+    offset_scale: float = 1.0
 
     # world model
     warmup_updates: int = 3000  # on the first full buffer, before the policy moves
@@ -145,9 +148,19 @@ class Trainer:
         interval = jp.where(self.honest, dom.push_interval_s, rough.push_interval_s)
         self.push_prob = (self.env.dt / interval)[:, None]
         self.push_speed = jp.where(self.honest, dom.push_vel_range, rough.push_speed)[:, None]
+        # spread independently of the action noise, which grows with the env's number
+        spread = jp.mod(0.618 * jp.arange(n), 1.0)
+        self.offset_scale = jp.where(self.honest, 1.0, 1.0 + (tc.offset_scale - 1.0) * spread)
         self.initial_policy = {k: params[k] for k in ("actor", "est")}
         # the ones before only fill the buffer
         self.first_iteration = tc.buffer_steps // tc.env_steps
+
+    def miscalibrate(self, env_state: LocoState, new: jax.Array) -> LocoState:
+        """Scale the calibration errors that robots starting an episode (new: (n,)) drew."""
+        domain = env_state.sim.domain
+        scale = jp.where(new, self.offset_scale, 1.0)[:, None]
+        domain = {**domain, "joint_offset": domain["joint_offset"] * scale}
+        return env_state._replace(sim=env_state.sim._replace(domain=domain))
 
     def simulate(self, policy: dict, env_state: LocoState, rng: jax.Array):
         """`env_steps` periods -> (env state, Steps (env_steps, n, ...), honest score)."""
@@ -160,6 +173,7 @@ class Trainer:
             kick = jax.random.uniform(k_dir, (n, 2), minval=-1.0, maxval=1.0) * self.push_speed
             kick *= jax.random.bernoulli(k_do, self.push_prob, (n, 1))
             state, record = collect.period(self.env, state, action, kick)
+            state = self.miscalibrate(state, record.end)
             terms = {k: state.info["rewards"][k] for k in LOGGED_TERMS}
             return state, (record, state.reward, state.done, terms)
 
@@ -308,6 +322,7 @@ class Trainer:
         env = jax.jit(jax.vmap(self.env.reset))(jax.random.split(k_reset, n))
         age = jax.random.randint(k_age, (n,), 0, self.cfg.episode_steps, jp.int32)
         env = env._replace(info={**env.info, "step": age})
+        env = self.miscalibrate(env, jp.ones(n, bool))
 
         _, steps, _ = jax.eval_shape(self.simulate, self.initial_policy, env, k_run)
         data = jax.tree_util.tree_map(
@@ -444,7 +459,14 @@ def main():
     )
     p.add_argument("--fresh", action="store_true", help="start from untrained networks")
     p.add_argument("--force", action="store_true", help="reuse an existing run name")
-    fields = {"seed": int, "iterations": int, "horizon": int, "policy_lr": float, "lr_end": float}
+    fields = {
+        "seed": int,
+        "iterations": int,
+        "horizon": int,
+        "policy_lr": float,
+        "lr_end": float,
+        "offset_scale": float,
+    }
     for field, kind in fields.items():
         p.add_argument(
             f"--{field.replace('_', '-')}", type=kind, default=getattr(TrainConfig, field)

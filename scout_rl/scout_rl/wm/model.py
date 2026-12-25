@@ -126,13 +126,16 @@ def loss(params: dict, cfg: ModelConfig, window: Steps, geo: kin.LegGeometry):
     """Error of imagining a window (k + 1, batch, ...) from its first state alone.
 
     State errors are in units of the typical one-period change, so slow quantities
-    (height, tilt) count as much as joint velocities.
+    (height, tilt) count as much as joint velocities. Beyond a tenth of that they count
+    linearly: squared, the few robots being thrown about would drown the small systematic
+    errors in calm walking, which are what misleads a policy.
     """
     inputs = jax.tree_util.tree_map(lambda x: x[:-1], window)
     out = imagine_batch(params, window.state[0], inputs, geo)
     alive = same_episode(window)
     count = jp.maximum(jp.sum(alive), 1.0)
-    err = jp.mean(jp.square((out.state - window.state[1:]) / params["scale"]), axis=-1)
+    err = (out.state - window.state[1:]) / params["scale"]
+    err = jp.mean(jp.sqrt(jp.square(err) + 0.1**2) - 0.1, axis=-1)
     state_loss = jp.sum(err * alive) / count
     # softplus(z) - y z: cross entropy from logits
     logits = out.contact_logits

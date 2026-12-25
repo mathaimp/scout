@@ -166,7 +166,7 @@ class LocoEnv:
             ]
         )  # 38 + 102 (+ 36)
 
-    def _est_target(self, priv):
+    def est_target(self, priv):
         return jp.concatenate(
             [
                 priv["base_linvel"],
@@ -222,7 +222,7 @@ class LocoEnv:
         info["hist"] = hist
         critic = self._critic_obs(now, priv, info)
         info["final_critic"] = critic
-        obs = {"actor": hist.reshape(-1), "critic": critic, "est": self._est_target(priv)}
+        obs = {"actor": hist.reshape(-1), "critic": critic, "est": self.est_target(priv)}
         z = jp.zeros(())
         return LocoState(sim_state, obs, z, jp.zeros((), bool), jp.zeros((), bool), info)
 
@@ -281,7 +281,7 @@ class LocoEnv:
         }
         critic = self._critic_obs(now, priv, new_info)
         new_info["final_critic"] = critic
-        obs = {"actor": hist.reshape(-1), "critic": critic, "est": self._est_target(priv)}
+        obs = {"actor": hist.reshape(-1), "critic": critic, "est": self.est_target(priv)}
 
         # curriculum: progress along the applied (ramped) command, body frame
         c = ctl["cmd_s"][:2]

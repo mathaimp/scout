@@ -1,6 +1,8 @@
 """Checks for the learned world model (scout_rl/wm).
 
-python -m scout_rl.test_wm
+    python -m scout_rl.test_wm
+
+CPU checks always run; the simulator checks need a GPU visible to JAX.
 """
 
 import warp as wp
@@ -169,15 +171,92 @@ def check_recorded_targets_make_the_torque():
     print(f"recorded-target check ok: torque error {err:.4f} of up to {largest:.2f} N*m")
 
 
+def check_dream_matches_env():
+    # given the simulator's own physics, a dream must give LocoEnv's observations and
+    # rewards; sensor noise is off because the two draw different random numbers
+    from dataclasses import replace
+
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.wm import collect
+    from scout_rl.wm.dream import DreamEnv
+
+    n, cfg = 32, LocoConfig()
+    quiet = {"compass_noise_range": (0.0, 0.0), "compass_wander_range": (0.0, 0.0)}
+    domain = replace(cfg.sim.domain, compass_jump_rate_range=(0.0, 0.0), **quiet)
+    imu = replace(cfg.sim.imu, gyro_noise=0.0, gravity_noise=0.0)
+    cfg = replace(cfg, sim=replace(cfg.sim, domain=domain, imu=imu))
+    env = collect.make_env(cfg, n)
+    dream_env = DreamEnv(env, cfg)
+
+    @jax.jit
+    def period(state, dream, key):
+        action = 0.4 * jax.random.normal(key, (n, env.action_size))
+        keys = jax.random.split(key, n)
+        _, plan = jax.vmap(dream_env.before)(dream, action, keys)
+        state = jax.vmap(env.step)(state, action)
+        data = state.sim.data
+        dream, out = jax.vmap(dream_env.after)(
+            dream,
+            plan,
+            jax.vmap(ws.robot_state)(data.qpos, data.qvel),
+            jax.vmap(env.sim.privileged)(state.sim)["foot_contact"],
+            jp.sum(state.sim.qacc_sq, axis=-1),
+            keys,
+        )
+        w, dt = cfg.rewards, env.dt
+        gap = {k: jp.abs(v - state.info["rewards"][k]) * abs(w[k]) for k, v in out.terms.items()}
+        gap["total"] = jp.abs(out.reward - state.reward) / dt
+        real = jax.vmap(dream_env.start)(state)
+        now, real_now = dream.info["hist"][:, -1], real.info["hist"][:, -1]
+        obs = {
+            "exact": jp.maximum(
+                jp.abs(now - real_now)[:, 6:].max(axis=1),
+                jp.abs(dream.target_buf - real.target_buf).max(axis=(1, 2)),
+            ),
+            "yaw": jp.abs(jp.sin(dream.yaw - real.yaw)),
+            "gyro": jp.square(now - real_now)[:, :3].mean(axis=1),
+            "gyro signal": jp.square(real_now)[:, :3].mean(axis=1),
+            "gravity": jp.square(now - real_now)[:, 3:6].mean(axis=1),
+        }
+        # yaw is integrated from 50 Hz rates and steers the heading hold; start each
+        # period from the true one so its drift does not hide in everything else
+        dream = dream._replace(yaw=real.yaw)
+        return state, dream, gap, obs, state.done | state.truncation | (out.fell > 0)
+
+    state = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(0), n))
+    timer = jp.full_like(state.info["timer"], 10**6)
+    state = state._replace(info={**state.info, "timer": timer})
+    dream = jax.vmap(dream_env.start)(state)
+    going, gaps, sizes = np.ones(n, bool), [], []
+    for key in jax.random.split(jax.random.PRNGKey(1), 100):
+        state, dream, gap, obs, end = period(state, dream, key)
+        going &= ~np.asarray(end)
+        gaps.append({k: np.asarray(v)[going].mean() for k, v in gap.items()})
+        sizes.append({k: np.asarray(v)[going] for k, v in obs.items()})
+    assert going.sum() > n // 2, "too many falls to compare anything"
+    size = {k: np.concatenate([d[k] for d in sizes]) for k in sizes[0]}
+    gyro = np.sqrt(size["gyro"].mean() / size["gyro signal"].mean())
+    gravity = np.sqrt(size["gravity"].mean())
+    reward = {k: float(np.mean([g[k] for g in gaps])) for k in gaps[0]}
+    assert size["exact"].max() < 1e-5, size["exact"].max()
+    assert size["yaw"].max() < 0.02 and gyro < 0.3 and gravity < 0.005, (gyro, gravity)
+    assert reward["total"] < 0.1, reward
+    print(
+        f"dream check ok: commands and targets exact, gyro within {100 * gyro:.0f}% and gravity "
+        f"within {gravity:.4f} RMS, reward within {reward['total']:.3f} per s"
+    )
+
+
 def main():
     check_state_matches_mujoco()
     check_applied_targets()
     check_model_window()
     check_windows_are_consecutive()
     if not gpu_available():
-        print("\nno GPU visible to JAX: skipping the simulator check")
+        print("\nno GPU visible to JAX: skipping the simulator checks")
         return
     check_recorded_targets_make_the_torque()
+    check_dream_matches_env()
     print("\nall world-model checks passed")
 
 

@@ -83,6 +83,25 @@ def foot_clearance(state: jax.Array, geo: kin.LegGeometry) -> jax.Array:
     return state[HEIGHT] - feet @ state[GRAVITY]
 
 
+def yaw_rate(state: jax.Array) -> jax.Array:
+    """Rate of change of the yaw angle (rad/s); differs from angvel z when tilted."""
+    up = -state[GRAVITY]
+    return jp.dot(state[ANGVEL][1:], up[1:]) / jp.sum(jp.square(up[1:]))
+
+
+def foot_velocity(state: jax.Array, geo: kin.LegGeometry) -> jax.Array:
+    """(4, 3) foot velocities (m/s): two horizontal components (along the heading, to its
+    left) and the vertical one."""
+    feet, relative = jax.jvp(
+        lambda q: kin.legs_fk(q, geo), (state[JOINT_POS],), (state[JOINT_VEL],)
+    )
+    v = state[LINVEL] + jp.cross(state[ANGVEL], feet) + relative
+    up = -state[GRAVITY]
+    ahead = jp.array([1.0, 0.0, 0.0]) - up[0] * up
+    ahead = ahead / jp.linalg.norm(ahead)
+    return v @ jp.stack([ahead, jp.cross(up, ahead), up], axis=1)
+
+
 def domain_vector(domain: dict) -> jax.Array:
     """(DOMAIN_SIZE,) randomized parameters that change the robot's motion.
 

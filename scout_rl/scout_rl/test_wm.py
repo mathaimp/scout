@@ -112,6 +112,23 @@ def check_model_window():
     print("model window check ok: imagines from the first state, stops at episode ends")
 
 
+def check_windows_are_consecutive():
+    # tag every period with its time and env: a window must stay in one env, step by step
+    from scout_rl.wm import fit
+
+    steps, _ = _random_steps(np.random.default_rng(0), 60, 7)
+    tag = jp.arange(60)[:, None] * 100 + jp.arange(7)
+    steps = steps._replace(delay=tag)
+    windows = {
+        "random": fit.sample_windows(jax.random.PRNGKey(0), steps, 9, 5000).delay,
+        "held-out": fit.held_out_windows(steps).delay,
+    }
+    for name, w in windows.items():
+        assert (jp.diff(w, axis=0) == 100).all(), name
+    assert set(np.unique(windows["random"])) == set(np.unique(tag)), "some periods never drawn"
+    print("window sampling check ok: consecutive periods of one env, all of them reachable")
+
+
 def gpu_available() -> bool:
     return jax.default_backend() == "gpu"
 
@@ -159,6 +176,7 @@ def main():
     check_state_matches_mujoco()
     check_applied_targets()
     check_model_window()
+    check_windows_are_consecutive()
     if not gpu_available():
         print("\nno GPU visible to JAX: skipping the simulator check")
         return

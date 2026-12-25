@@ -15,6 +15,10 @@ that the model also knows what lies next to the policy's own path.
 
 The run folder layout and the checkpoints are those of loco/train.py, so evaluate, stress,
 play and the robot runtime load them. Metrics go to logs/<name>/metrics.jsonl.
+
+A 4 GB GPU has room for this only in one contiguous pool; grown on demand, the pool gets
+too fragmented for the largest block. Set
+    XLA_PYTHON_CLIENT_PREALLOCATE=true XLA_PYTHON_CLIENT_MEM_FRACTION=0.65
 """
 
 import argparse

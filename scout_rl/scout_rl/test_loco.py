@@ -506,8 +506,14 @@ def check_stand_rewards():
 
     def terms(contact, height, cmd):
         p = dict(priv, foot_contact=jp.asarray(contact, jp.float32), base_height=jp.asarray(height))
-        r = env._rewards(
-            p, st.sim, jp.asarray(cmd, jp.float32), zero_a, zero_a, st.info, jp.zeros((), bool)
+        r = env.reward_terms(
+            p,
+            st.sim.qacc_sq,
+            jp.asarray(cmd, jp.float32),
+            zero_a,
+            zero_a,
+            st.info,
+            jp.zeros((), bool),
         )
         return float(r["stand_contact"]), float(r["stand_height"])
 
@@ -534,7 +540,7 @@ def check_command_modes():
     env = LocoEnv(LocoConfig(), 1)
     c = env.cfg.cmd
     n = 20000
-    cmd, mode, _, _ = jax.jit(jax.vmap(env._sample_command))(
+    cmd, mode, _, _ = jax.jit(jax.vmap(env.sample_command))(
         jax.random.split(jax.random.PRNGKey(0), n)
     )
     cmd, mode = np.asarray(cmd), np.asarray(mode)

@@ -69,9 +69,11 @@ class TrainConfig:
     # the robots with noise and strong pushes can also be worse robots, so that the policy
     # still walks outside the usual ranges: calibration errors up to this multiple of the range
     offset_scale: float = 1.0
-    # and transport delays down to this (s): a policy used to a slow robot overreacts on a
-    # prompt one. 0 keeps the usual range; at least one control period
+    # and transport delays from the shortest to the longest (s): a policy that only knows the
+    # usual ones overreacts on a prompt robot and falls behind on a slow one. 0 keeps the end
+    # of the usual range; the shortest must be at least one control period
     shortest_delay: float = 0.0
+    longest_delay: float = 0.0
 
     # world model
     warmup_updates: int = 3000  # on the first full buffer, before the policy moves
@@ -122,9 +124,16 @@ class TrainState(NamedTuple):
 class Trainer:
     def __init__(self, cfg: LocoConfig, tc: TrainConfig, params: dict, norm: dict):
         self.cfg, self.tc = cfg, tc
-        self.env = collect.make_env(
-            replace(cfg, cmd=replace(cfg.cmd, resample_s=tc.command_s)), tc.n_envs
+        low, high = cfg.sim.domain.action_delay_range_s
+        longest = max(high, tc.longest_delay)
+        # the simulator only keeps commands as long as its delay range asks for
+        domain = replace(cfg.sim.domain, action_delay_range_s=(low, longest))
+        env_cfg = replace(
+            cfg,
+            cmd=replace(cfg.cmd, resample_s=tc.command_s),
+            sim=replace(cfg.sim, domain=domain),
         )
+        self.env = collect.make_env(env_cfg, tc.n_envs)
         self.dreams = DreamEnv(self.env, cfg)
         self.norm = norm
         self.bound = PPOConfig()
@@ -154,32 +163,31 @@ class Trainer:
         # spread independently of the action noise, which grows with the env's number
         spread = jp.mod(0.618 * jp.arange(n), 1.0)
         self.offset_scale = jp.where(self.honest, 1.0, 1.0 + (tc.offset_scale - 1.0) * spread)
-        self.delays = tuple(cfg.sim.steps(s) for s in dom.action_delay_range_s)
-        self.shortest_delay = self.delays[0]
-        if tc.shortest_delay:
-            self.shortest_delay = cfg.sim.steps(tc.shortest_delay)
-            if self.shortest_delay < cfg.sim.n_substeps:
-                raise ValueError("the shortest delay must be at least one control period")
+        steps = cfg.sim.steps
+        self.drawn_delays = steps(low), steps(longest)
+        shortest = steps(tc.shortest_delay or low)
+        if shortest < cfg.sim.n_substeps:
+            raise ValueError("the shortest delay must be at least one control period")
+        self.min_delay = jp.where(self.honest, steps(low), shortest)
+        self.max_delay = jp.where(self.honest, steps(high), steps(longest))
         self.initial_policy = {k: params[k] for k in ("actor", "est")}
         # the ones before only fill the buffer
         self.first_iteration = tc.buffer_steps // tc.env_steps
 
     def worsen(self, env_state: LocoState, new: jax.Array) -> LocoState:
-        """Stretch the calibration errors and delays that robots starting an episode
-        (new: (n,)) drew; the ordinary half keeps its own."""
+        """Map the calibration errors and delays that robots starting an episode (new: (n,))
+        drew onto the range each robot is to have."""
         sim, domain = env_state.sim, env_state.sim.domain
         offsets = domain["joint_offset"] * jp.where(new, self.offset_scale, 1.0)[:, None]
-        low, high = self.delays
-        stretch = (high - self.shortest_delay) / max(high - low, 1)
-        delay = domain["action_delay"]
-        stretched = jp.round(high - (high - delay) * stretch).astype(delay.dtype)
-        rough = new & ~self.honest
+        drawn, (low, high) = domain["action_delay"], self.drawn_delays
+        share = (drawn - low) / max(high - low, 1)
+        delay = jp.round(self.min_delay + share * (self.max_delay - self.min_delay))
         domain = {
             **domain,
             "joint_offset": offsets,
-            "action_delay": jp.where(rough, stretched, delay),
+            "action_delay": jp.where(new, delay.astype(drawn.dtype), drawn),
         }
-        now = jp.where(rough, stretched.astype(sim.delay.dtype), sim.delay)
+        now = jp.where(new, delay.astype(sim.delay.dtype), sim.delay)
         return env_state._replace(sim=sim._replace(domain=domain, delay=now))
 
     def simulate(self, policy: dict, env_state: LocoState, rng: jax.Array):
@@ -487,6 +495,7 @@ def main():
         "lr_end": float,
         "offset_scale": float,
         "shortest_delay": float,
+        "longest_delay": float,
     }
     for field, kind in fields.items():
         p.add_argument(

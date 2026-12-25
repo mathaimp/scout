@@ -1,7 +1,10 @@
 """Improve a policy by differentiating its reward through the learned world model.
 
     python -m scout_rl.wm.train --name wm_v1 --init checkpoints/<run>/ckpt_N.npz
-        [--seed 0] [--iterations 1500] [--force]
+        [--seed 0] [--iterations 1500] [--fresh] [--force]
+
+--fresh starts from untrained networks instead, i.e. from the bare trot generator; --init
+then only supplies the gait settings and the observation normalizer.
 
 Each iteration
   1. runs the current policy in the simulator for a few periods and stores them,
@@ -51,6 +54,7 @@ from scout_rl.wm.fit import fit_step, sample_windows
 class TrainConfig:
     name: str = ""
     init: str = ""
+    fresh: bool = False
     seed: int = 0
     iterations: int = 1500
 
@@ -283,6 +287,11 @@ def train(cfg: LocoConfig, tc: TrainConfig) -> None:
     if tc.buffer_steps % tc.env_steps:
         raise ValueError("buffer_steps must be a multiple of env_steps")
     params, norm, _ = nets.load(tc.init)
+    if tc.fresh:
+        sizes = [params[k][0]["w"].shape[0] for k in ("est", "critic")]  # observation sizes
+        outputs = [params[k][-1]["b"].size for k in ("actor", "est")]
+        key = jax.random.fold_in(jax.random.PRNGKey(tc.seed), 1)
+        params = nets.init_params(key, *sizes, *outputs, PPOConfig())
     logdir, ckpt_dir = os.path.join(LOG_ROOT, tc.name), os.path.join(CKPT_ROOT, tc.name)
     git = git_info()
     for d in (logdir, ckpt_dir):
@@ -329,6 +338,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--name", required=True, help="run name, _s<seed> is appended")
     p.add_argument("--init", required=True, help="checkpoint to improve")
+    p.add_argument("--fresh", action="store_true", help="start from untrained networks")
     p.add_argument("--force", action="store_true", help="reuse an existing run name")
     for field, kind in (("seed", int), ("iterations", int), ("horizon", int), ("policy_lr", float)):
         p.add_argument(
@@ -342,6 +352,7 @@ def main():
         TrainConfig(),
         name=name,
         init=args.init,
+        fresh=args.fresh,
         seed=args.seed,
         iterations=args.iterations,
         horizon=args.horizon,

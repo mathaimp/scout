@@ -63,6 +63,20 @@ def applied_targets(target_buf: jax.Array, delay: jax.Array, n_sub: int) -> jax.
     return target_buf[delay - 1 - jp.arange(n_sub)]
 
 
+def servo_goals(
+    target_buf: jax.Array,
+    delay: jax.Array,
+    n_sub: int,
+    offset: jax.Array,
+    lower: jax.Array,
+    upper: jax.Array,
+) -> jax.Array:
+    """(3, 12) shaft angles the servos drive to on the first, middle and last physics step
+    of the coming period: applied targets + calibration offset, within the joint range."""
+    applied = applied_targets(target_buf, delay, n_sub)[jp.array([0, n_sub // 2, n_sub - 1])]
+    return jp.clip(applied + offset, lower, upper)
+
+
 def foot_clearance(state: jax.Array, geo: kin.LegGeometry) -> jax.Array:
     """(4,) height of each foot site above flat ground (m)."""
     feet = kin.legs_fk(state[JOINT_POS], geo)

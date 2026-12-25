@@ -63,7 +63,7 @@ def outcomes(states: jax.Array) -> dict:
     return {k: jp.mean(v, axis=0) for k, v in values.items()}
 
 
-def compare(params: dict, cfg: wm.ModelConfig, runs: wm.Steps, geo: kin.LegGeometry) -> dict:
+def compare(params: dict, runs: wm.Steps, geo: kin.LegGeometry) -> dict:
     """Outcome -> {corr, slope, floor} over the robots that stayed in their episode."""
     ok = ~jp.any(runs.end[:-1], axis=(0, 1))
 
@@ -73,7 +73,7 @@ def compare(params: dict, cfg: wm.ModelConfig, runs: wm.Steps, geo: kin.LegGeome
             if not imagined:
                 return outcomes(run.state[1:])
             inputs = jax.tree_util.tree_map(lambda x: x[:-1], run)
-            return outcomes(wm.imagine_batch(params, cfg, runs.state[0, 0], inputs, geo)[0])
+            return outcomes(wm.imagine_batch(params, runs.state[0, 0], inputs, geo).state)
 
         a, b = result(0), result(copy)
         return {k: (b[k] - a[k])[ok] for k in a}

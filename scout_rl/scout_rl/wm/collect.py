@@ -44,18 +44,16 @@ def make_env(
 def observe(env: LocoEnv, state: LocoState) -> dict:
     """The part of a `Steps` record known before the period starts, for one robot."""
     sim = state.sim
-    n_sub = env.cfg.sim.n_substeps
-
-    def shaft(target: jax.Array) -> jax.Array:
-        goal = target + sim.domain["joint_offset"]
-        return jp.clip(goal, env.sim.joint_lower, env.sim.joint_upper)
-
-    applied = ws.applied_targets(sim.target_buf, sim.delay, n_sub)
     return {
         "state": ws.robot_state(sim.data.qpos, sim.data.qvel),
-        "applied": shaft(applied[jp.array([0, n_sub // 2, n_sub - 1])]),
-        "issued": shaft(sim.target_buf[jp.arange(5) * n_sub]),
-        "delay": sim.delay,
+        "applied": ws.servo_goals(
+            sim.target_buf,
+            sim.delay,
+            env.cfg.sim.n_substeps,
+            sim.domain["joint_offset"],
+            env.sim.joint_lower,
+            env.sim.joint_upper,
+        ),
         "domain": ws.domain_vector(sim.domain),
     }
 
@@ -71,6 +69,8 @@ def period(
     data = data.replace(qvel=data.qvel.at[:, :2].add(kick))
     state = jax.vmap(env.step)(state._replace(sim=state.sim._replace(data=data)), action)
     record["contact"] = jax.vmap(env.sim.privileged)(state.sim)["foot_contact"]
+    # an episode that just ended reads 0 here; the model works with the logarithm
+    record["joint_acc"] = jp.maximum(jp.sum(state.sim.qacc_sq, axis=-1), 1.0)
     record["end"] = state.done | state.truncation
     return state, Steps(**record)
 

@@ -82,10 +82,9 @@ def _random_steps(rng, time, batch):
         state=stand + rng.normal(0.0, 0.05, (*lead, ws.STATE_SIZE)),
         kick=rng.normal(0.0, 0.1, (*lead, 3)),
         applied=q + rng.normal(0.0, 0.1, (*lead, 3, 12)),
-        issued=q + rng.normal(0.0, 0.1, (*lead, 5, 12)),
-        delay=rng.integers(33, 44, lead),
         domain=rng.normal(1.0, 0.1, (*lead, ws.DOMAIN_SIZE)),
         contact=rng.integers(0, 2, (*lead, 4)),
+        joint_acc=rng.uniform(1e3, 1e5, lead),
         end=np.zeros(lead, bool),
     )
     steps = jax.tree_util.tree_map(lambda x: jp.asarray(x, jp.float32), steps)
@@ -95,20 +94,18 @@ def _random_steps(rng, time, batch):
 def check_model_window():
     # the model sees a window's first state only, and nothing past an episode's end counts
     steps, geo = _random_steps(np.random.default_rng(0), 9, 16)
-    for mode in wm.TARGET_MODES:
-        cfg = wm.ModelConfig(hidden=(32, 32), targets=mode)
-        params = wm.init(jax.random.PRNGKey(0), cfg, steps, geo)
-        inputs = jax.tree_util.tree_map(lambda x: x[:-1], steps)
-        states, _ = wm.imagine_batch(params, cfg, steps.state[0], inputs, geo)
-        blind = inputs._replace(state=jp.full_like(inputs.state, jp.nan))
-        assert np.array_equal(
-            states, wm.imagine_batch(params, cfg, steps.state[0], blind, geo)[0]
-        ), "imagination read the recorded states"
+    cfg = wm.ModelConfig(hidden=(32, 32))
+    params = wm.init(jax.random.PRNGKey(0), cfg, steps, geo)
+    inputs = jax.tree_util.tree_map(lambda x: x[:-1], steps)
+    out = wm.imagine_batch(params, steps.state[0], inputs, geo)
+    blind = inputs._replace(state=jp.full_like(inputs.state, jp.nan))
+    again = wm.imagine_batch(params, steps.state[0], blind, geo)
+    assert np.array_equal(out.state, again.state), "imagination read the recorded states"
 
-        ended = steps._replace(end=steps.end.at[3].set(True))
-        broken = ended._replace(state=ended.state.at[4:].add(100.0))
-        a, b = (wm.loss(params, cfg, w, geo)[0] for w in (ended, broken))
-        assert np.isfinite(a) and a == b, "states of the next episode entered the loss"
+    ended = steps._replace(end=steps.end.at[3].set(True))
+    broken = ended._replace(state=ended.state.at[4:].add(100.0))
+    a, b = (wm.loss(params, cfg, w, geo)[0] for w in (ended, broken))
+    assert np.isfinite(a) and a == b, "states of the next episode entered the loss"
     print("model window check ok: imagines from the first state, stops at episode ends")
 
 
@@ -118,10 +115,10 @@ def check_windows_are_consecutive():
 
     steps, _ = _random_steps(np.random.default_rng(0), 60, 7)
     tag = jp.arange(60)[:, None] * 100 + jp.arange(7)
-    steps = steps._replace(delay=tag)
+    steps = steps._replace(joint_acc=tag)
     windows = {
-        "random": fit.sample_windows(jax.random.PRNGKey(0), steps, 9, 5000).delay,
-        "held-out": fit.held_out_windows(steps).delay,
+        "random": fit.sample_windows(jax.random.PRNGKey(0), steps, 9, 5000).joint_acc,
+        "held-out": fit.held_out_windows(steps).joint_acc,
     }
     for name, w in windows.items():
         assert (jp.diff(w, axis=0) == 100).all(), name

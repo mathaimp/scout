@@ -1,16 +1,17 @@
 """Fit the world model on simulator data and measure how far it can be trusted.
 
     python -m scout_rl.wm.fit --ckpt checkpoints/<run>/ckpt_<steps>.npz [--out FILE.json]
-        [--targets applied issued latest] [--seeds 2] [--updates 4000] [--envs 1536]
+        [--seeds 2] [--updates 4000] [--envs 1536]
 
-Collects transitions with the policy (wm/collect.py), fits one model per --targets mode
-and seed, then lets each imagine 32 periods (0.64 s) from held-out states and compares
-that with what the simulator did. Two held-out sets, both with robots (domain draws) the
+Collects transitions with the policy (wm/collect.py), fits one model per seed, then lets
+each imagine 32 periods (0.64 s) from held-out states and compares that with what the
+simulator did. Two held-out sets, both with robots (domain draws) the
 model has not seen: "disturbed" is collected like the training data, "normal" without
 action noise and with the pushes of policy training.
 
 Errors are RMS after 1, 8, 16 and 32 periods, except
   contact  share of feet whose contact is predicted right
+  acc_ratio  imagined / simulated squared joint acceleration (1 = right)
   speed    error of the base velocity averaged over the whole imagined stretch (xy)
 "hold" predicts that the state stays as it is, with all feet down: a model has to beat it to
 be worth anything.
@@ -66,6 +67,19 @@ def sample_windows(rng: jax.Array, data: wm.Steps, length: int, batch: int) -> w
     return jax.tree_util.tree_map(lambda x: x[t, env], data)
 
 
+def fit_step(
+    params: dict, opt_state, opt: optax.GradientTransformation, cfg: wm.ModelConfig, window, geo
+):
+    """One gradient step on a batch of windows -> (params, opt_state, loss parts)."""
+
+    def net_loss(net):
+        return wm.loss({**params, "net": net}, cfg, window, geo)
+
+    grad, parts = jax.grad(net_loss, has_aux=True)(params["net"])
+    step, opt_state = opt.update(grad, opt_state)
+    return {**params, "net": optax.apply_updates(params["net"], step)}, opt_state, parts
+
+
 def fit(
     rng: jax.Array, cfg: wm.ModelConfig, fit_cfg: FitConfig, data: wm.Steps, geo: kin.LegGeometry
 ) -> tuple[dict, np.ndarray]:
@@ -78,16 +92,9 @@ def fit(
     @jax.jit
     def run(params, opt_state, data, keys):
         def update(carry, key):
-            params, opt_state = carry
             window = sample_windows(key, data, fit_cfg.window + 1, fit_cfg.batch)
-
-            def net_loss(net):
-                return wm.loss({**params, "net": net}, cfg, window, geo)
-
-            (_, parts), grad = jax.value_and_grad(net_loss, has_aux=True)(params["net"])
-            step, opt_state = opt.update(grad, opt_state)
-            net = optax.apply_updates(params["net"], step)
-            return ({**params, "net": net}, opt_state), parts["state"]
+            params, opt_state, parts = fit_step(*carry, opt, cfg, window, geo)
+            return (params, opt_state), parts["state"]
 
         return jax.lax.scan(update, (params, opt_state), keys)
 
@@ -108,16 +115,17 @@ def held_out_windows(data: wm.Steps, stride: int = 16) -> wm.Steps:
     )
 
 
-def hold(window: wm.Steps) -> tuple[jax.Array, jax.Array]:
+def hold(window: wm.Steps) -> wm.Prediction:
     """The do-nothing prediction: the first state stays, all feet are down."""
     states = jp.broadcast_to(window.state[0], (HORIZON, *window.state.shape[1:]))
-    return states, jp.ones((HORIZON, *window.contact.shape[1:]))
+    log_acc = jp.full(window.joint_acc[:-1].shape, jp.log(jp.mean(window.joint_acc)))
+    return wm.Prediction(states, jp.ones((HORIZON, *window.contact.shape[1:])), log_acc)
 
 
-def errors(window: wm.Steps, states: jax.Array, logits: jax.Array) -> dict:
-    """Metric -> list over REPORT_AT (one number for `speed`)."""
+def errors(window: wm.Steps, out: wm.Prediction) -> dict:
+    """Metric -> list over REPORT_AT (one number for `speed` and `acc_ratio`)."""
     real, alive = window.state[1:], wm.same_episode(window)
-    diff = states - real
+    diff = out.state - real
 
     def rms(sq):  # (time, batch) squared error -> one value per reported step
         mean = jp.sum(sq * alive, axis=1) / jp.sum(alive, axis=1)
@@ -126,10 +134,11 @@ def errors(window: wm.Steps, states: jax.Array, logits: jax.Array) -> dict:
     def mean_sq(part):
         return jp.mean(jp.square(diff[..., part]), axis=-1)
 
-    cos = jp.sum(states[..., ws.GRAVITY] * real[..., ws.GRAVITY], axis=-1)
-    right = jp.mean((logits > 0) == (window.contact[:-1] > 0.5), axis=-1)
+    cos = jp.sum(out.state[..., ws.GRAVITY] * real[..., ws.GRAVITY], axis=-1)
+    right = jp.mean((out.contact_logits > 0) == (window.contact[:-1] > 0.5), axis=-1)
     whole = alive[-1]
     drift = jp.mean(diff[..., ws.LINVEL], axis=0)[:, :2]
+    acc = [jp.sum(v * alive) for v in (jp.exp(out.log_joint_acc), window.joint_acc[:-1])]
     return {
         "tilt_deg": rms(jp.square(jp.degrees(jp.arccos(jp.clip(cos, -1.0, 1.0))))),
         "height_mm": rms(1e6 * mean_sq(ws.HEIGHT)),
@@ -139,6 +148,7 @@ def errors(window: wm.Steps, states: jax.Array, logits: jax.Array) -> dict:
         "contact": [
             float(jp.sum(right[t - 1] * alive[t - 1]) / jp.sum(alive[t - 1])) for t in REPORT_AT
         ],
+        "acc_ratio": float(acc[0] / acc[1]),
         "speed_m_s": float(jp.sqrt(jp.sum(jp.mean(jp.square(drift), -1) * whole) / jp.sum(whole))),
     }
 
@@ -154,11 +164,10 @@ def report(title: str, rows: dict[str, dict]) -> None:
 
 
 def report_response(rows: dict[str, dict]) -> None:
-    print(f"\neffect of offset actions over {HORIZON} periods: correlation (slope), sim vs model")
-    print(f"{'':20}{'sim noise floor':>18}" + "".join(f"{name:>18}" for name in rows))
-    for k, first in next(iter(rows.values())).items():
-        cells = [f"{row[k]['corr']:.2f} ({row[k]['slope']:.2f})" for row in rows.values()]
-        print(f"{k:20}{first['floor']:>18.3f}" + "".join(f"{c:>18}" for c in cells))
+    print(f"\neffect of offset actions over {HORIZON} periods, simulator vs model")
+    print(f"{'':20}{'correlation':>14}{'slope':>8}{'sim noise floor':>18}")
+    for k, v in rows.items():
+        print(f"{k:20}{v['corr']:>14.2f}{v['slope']:>8.2f}{v['floor']:>18.3f}")
     sys.stdout.flush()
 
 
@@ -182,8 +191,7 @@ def gather(
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ckpt", required=True, help="policy that drives the robots")
-    p.add_argument("--targets", nargs="+", choices=wm.TARGET_MODES, default=["applied"])
-    p.add_argument("--seeds", type=int, default=1, help="models per mode")
+    p.add_argument("--seeds", type=int, default=1, help="models to fit and average")
     p.add_argument("--updates", type=int, default=FitConfig.updates)
     p.add_argument("--envs", type=int, default=1536)
     p.add_argument("--steps", type=int, default=500, help="periods recorded per env")
@@ -209,40 +217,37 @@ def main():
         flush=True,
     )
 
-    responses = {}
-    results = {name: {"hold": errors(w, *hold(w))} for name, w in held_out.items()}
-    for mode in args.targets:
-        cfg = wm.ModelConfig(targets=mode)
-        run = jax.jit(partial(_imagine_window, cfg=cfg, geo=geo))
-        per_seed = {name: [] for name in held_out}
-        per_seed_response = []
-        for seed in range(args.seeds):
-            t0 = time.time()
-            params, losses = fit(jax.random.PRNGKey(seed), cfg, fit_cfg, data, geo)
-            print(
-                f"{mode} seed {seed}: {time.time() - t0:.0f} s, state loss "
-                + " ".join(f"{v:.3f}" for v in losses),
-                flush=True,
-            )
-            for name, window in held_out.items():
-                per_seed[name].append(errors(window, *run(params, window)))
-            per_seed_response.append(response.compare(params, cfg, runs, geo))
-        responses[mode] = average(per_seed_response)
-        for name, rows in per_seed.items():
-            results[name][mode] = average(rows)
+    imagine = jax.jit(partial(_imagine_window, geo=geo))
+    accuracy, responses = {name: [] for name in held_out}, []
+    for seed in range(args.seeds):
+        t0 = time.time()
+        params, losses = fit(jax.random.PRNGKey(seed), wm.ModelConfig(), fit_cfg, data, geo)
+        print(
+            f"seed {seed}: {time.time() - t0:.0f} s, state loss "
+            + " ".join(f"{v:.3f}" for v in losses),
+            flush=True,
+        )
+        for name, window in held_out.items():
+            accuracy[name].append(errors(window, imagine(params, window)))
+        responses.append(response.compare(params, runs, geo))
 
+    results = {
+        name: {"hold": errors(held_out[name], hold(held_out[name])), "model": average(rows)}
+        for name, rows in accuracy.items()
+    }
     for name, rows in results.items():
         report(name, rows)
-    report_response(responses)
+    effect = average(responses)
+    report_response(effect)
     if args.out:
         with open(args.out, "w") as f:
             out = {"args": vars(args), "fit": asdict(fit_cfg)}
-            json.dump({**out, "results": results, "response": responses}, f, indent=1)
+            json.dump({**out, "results": results, "response": effect}, f, indent=1)
 
 
-def _imagine_window(params, window, cfg, geo):
+def _imagine_window(params: dict, window: wm.Steps, geo: kin.LegGeometry) -> wm.Prediction:
     inputs = jax.tree_util.tree_map(lambda x: x[:-1], window)
-    return wm.imagine_batch(params, cfg, window.state[0], inputs, geo)
+    return wm.imagine_batch(params, window.state[0], inputs, geo)
 
 
 if __name__ == "__main__":

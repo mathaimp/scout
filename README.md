@@ -144,6 +144,7 @@ python -m scout_rl.loco.play --ckpt CHECKPOINT       # drive it in the MuJoCo vi
 python -m scout_rl.loco.evaluate --ckpt CHECKPOINT   # tracking, falls, smoothness
 python -m scout_rl.loco.stress --ckpt CHECKPOINT     # conditions beyond the training range
 python -m scout_rl.loco.diag stand CHECKPOINT        # why it behaves as it does
+python -m scout_rl.loco.scoreboard --ckpt CHECKPOINT # pass or fail: smooth walking, exact turning
 ```
 
 ### World-model training (experimental)
@@ -156,6 +157,10 @@ checkpoint, and the result loads in all the tools above.
 python -m scout_rl.wm.fit --ckpt CHECKPOINT                  # how accurate is the model?
 python -m scout_rl.wm.train --name my_wm --init CHECKPOINT   # improve the policy
 ```
+
+`--set section.name=value` changes any gait, command, steering or reward setting for the run, for
+example `--set rewards.ang_vel_xy=-6`. The run saves its settings next to its checkpoints, and
+every tool reads the gait and steering from there.
 
 On a 4 GB GPU, set `XLA_PYTHON_CLIENT_PREALLOCATE=true XLA_PYTHON_CLIENT_MEM_FRACTION=0.65` for
 `wm.train`, and run one GPU job at a time.
@@ -202,6 +207,7 @@ policy's checkpoint):
 python -m scout_rl.test_sim
 python -m scout_rl.test_loco
 python -m scout_rl.test_wm
+python -m scout_rl.test_scoreboard
 ```
 
 ## Credits and licences

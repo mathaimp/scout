@@ -66,9 +66,12 @@ class TrainConfig:
     buffer_steps: int = 600  # periods kept per env for the model
     action_noise: float = 0.6  # std of the noisiest env
     command_s: tuple = (1.0, 5.0)  # s between commands; changes need more practice than cruising
-    # calibration errors of the robots with noise and strong pushes reach up to this multiple of
-    # the usual range, so that a badly calibrated robot still walks
+    # the robots with noise and strong pushes can also be worse robots, so that the policy
+    # still walks outside the usual ranges: calibration errors up to this multiple of the range
     offset_scale: float = 1.0
+    # and transport delays down to this (s): a policy used to a slow robot overreacts on a
+    # prompt one. 0 keeps the usual range; at least one control period
+    shortest_delay: float = 0.0
 
     # world model
     warmup_updates: int = 3000  # on the first full buffer, before the policy moves
@@ -151,16 +154,33 @@ class Trainer:
         # spread independently of the action noise, which grows with the env's number
         spread = jp.mod(0.618 * jp.arange(n), 1.0)
         self.offset_scale = jp.where(self.honest, 1.0, 1.0 + (tc.offset_scale - 1.0) * spread)
+        self.delays = tuple(cfg.sim.steps(s) for s in dom.action_delay_range_s)
+        self.shortest_delay = self.delays[0]
+        if tc.shortest_delay:
+            self.shortest_delay = cfg.sim.steps(tc.shortest_delay)
+            if self.shortest_delay < cfg.sim.n_substeps:
+                raise ValueError("the shortest delay must be at least one control period")
         self.initial_policy = {k: params[k] for k in ("actor", "est")}
         # the ones before only fill the buffer
         self.first_iteration = tc.buffer_steps // tc.env_steps
 
-    def miscalibrate(self, env_state: LocoState, new: jax.Array) -> LocoState:
-        """Scale the calibration errors that robots starting an episode (new: (n,)) drew."""
-        domain = env_state.sim.domain
-        scale = jp.where(new, self.offset_scale, 1.0)[:, None]
-        domain = {**domain, "joint_offset": domain["joint_offset"] * scale}
-        return env_state._replace(sim=env_state.sim._replace(domain=domain))
+    def worsen(self, env_state: LocoState, new: jax.Array) -> LocoState:
+        """Stretch the calibration errors and delays that robots starting an episode
+        (new: (n,)) drew; the ordinary half keeps its own."""
+        sim, domain = env_state.sim, env_state.sim.domain
+        offsets = domain["joint_offset"] * jp.where(new, self.offset_scale, 1.0)[:, None]
+        low, high = self.delays
+        stretch = (high - self.shortest_delay) / max(high - low, 1)
+        delay = domain["action_delay"]
+        stretched = jp.round(high - (high - delay) * stretch).astype(delay.dtype)
+        rough = new & ~self.honest
+        domain = {
+            **domain,
+            "joint_offset": offsets,
+            "action_delay": jp.where(rough, stretched, delay),
+        }
+        now = jp.where(rough, stretched.astype(sim.delay.dtype), sim.delay)
+        return env_state._replace(sim=sim._replace(domain=domain, delay=now))
 
     def simulate(self, policy: dict, env_state: LocoState, rng: jax.Array):
         """`env_steps` periods -> (env state, Steps (env_steps, n, ...), honest score)."""
@@ -173,7 +193,7 @@ class Trainer:
             kick = jax.random.uniform(k_dir, (n, 2), minval=-1.0, maxval=1.0) * self.push_speed
             kick *= jax.random.bernoulli(k_do, self.push_prob, (n, 1))
             state, record = collect.period(self.env, state, action, kick)
-            state = self.miscalibrate(state, record.end)
+            state = self.worsen(state, record.end)
             terms = {k: state.info["rewards"][k] for k in LOGGED_TERMS}
             return state, (record, state.reward, state.done, terms)
 
@@ -322,7 +342,7 @@ class Trainer:
         env = jax.jit(jax.vmap(self.env.reset))(jax.random.split(k_reset, n))
         age = jax.random.randint(k_age, (n,), 0, self.cfg.episode_steps, jp.int32)
         env = env._replace(info={**env.info, "step": age})
-        env = self.miscalibrate(env, jp.ones(n, bool))
+        env = self.worsen(env, jp.ones(n, bool))
 
         _, steps, _ = jax.eval_shape(self.simulate, self.initial_policy, env, k_run)
         data = jax.tree_util.tree_map(
@@ -466,6 +486,7 @@ def main():
         "policy_lr": float,
         "lr_end": float,
         "offset_scale": float,
+        "shortest_delay": float,
     }
     for field, kind in fields.items():
         p.add_argument(

@@ -312,9 +312,9 @@ def check_corrected_dream_repeats_simulation():
     )
 
 
-def check_miscalibrated_robots():
+def check_worse_robots():
     """Only the rough half of the training robots gets larger calibration errors, each up to
-    its own multiple of the range, and again after every new episode."""
+    its own multiple of the range, and shorter delays, and again after every new episode."""
     from dataclasses import replace
 
     from scout_rl.loco import networks as nets
@@ -329,7 +329,8 @@ def check_miscalibrated_robots():
         jax.random.PRNGKey(0), obs_size, 1, ACTION_SIZE, EST_SIZE, PPOConfig()
     )
     norm = {"actor": nets.norm_init(obs_size)}
-    trainer = Trainer(cfg, TrainConfig(n_envs=n, offset_scale=3.0), params, norm)
+    tc = TrainConfig(n_envs=n, offset_scale=3.0, shortest_delay=0.02)
+    trainer = Trainer(cfg, tc, params, norm)
     state = jax.jit(jax.vmap(trainer.env.reset))(jax.random.split(jax.random.PRNGKey(0), n))
     state, data, _ = jax.jit(trainer.simulate)(params, state, jax.random.PRNGKey(1))
     assert data.end.any(axis=0).all()
@@ -337,7 +338,15 @@ def check_miscalibrated_robots():
     assert (size <= trainer.offset_scale + 1e-5).all(), size / trainer.offset_scale
     ordinary, rough = float(size[: n // 2].max()), float(size[n // 2 :].max())
     assert ordinary <= 1.0 + 1e-5 and rough > 2.0, (ordinary, rough)
-    print(f"calibration errors ok: up to {ordinary:.1f} and, in the rough half, {rough:.1f} ranges")
+    delay = np.asarray(state.sim.domain["action_delay"]) * cfg.sim.physics_dt
+    low, high = cfg.sim.domain.action_delay_range_s
+    assert low - 1e-6 <= delay[: n // 2].min() and delay.max() <= high + 1e-6, delay
+    assert 0.02 - 1e-6 <= delay[n // 2 :].min() < 0.04, delay
+    print(
+        f"worse robots ok: calibration errors up to {rough:.1f} ranges, delays from "
+        f"{1e3 * delay.min():.0f} ms in the rough half; {ordinary:.1f} and "
+        f"{1e3 * delay[: n // 2].min():.0f} ms in the ordinary one"
+    )
 
 
 def main():
@@ -351,7 +360,7 @@ def main():
     check_recorded_targets_make_the_torque()
     check_dream_matches_env()
     check_corrected_dream_repeats_simulation()
-    check_miscalibrated_robots()
+    check_worse_robots()
     print("\nall world-model checks passed")
 
 

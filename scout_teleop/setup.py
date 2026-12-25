@@ -15,7 +15,7 @@ setup(
     maintainer="Mathai Mathew",
     maintainer_email="mathewp8616@gmail.com",
     description="Gamepad teleop for Scout: /joy -> /cmd_vel + locomotion mode requests",
-    license="BSD",
+    license="MIT",
     entry_points={
         "console_scripts": ["teleop_node = scout_teleop.teleop_node:main"],
     },

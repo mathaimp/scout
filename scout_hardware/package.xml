@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Scout hardware: ESP32 servo link (micro-ROS) and pose commands</description>
   <maintainer email="mathewp8616@gmail.com">Mathai Mathew</maintainer>
-  <license>BSD</license>
+  <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>

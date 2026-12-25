@@ -57,13 +57,18 @@ class FitConfig:
     max_grad_norm: float = 1.0
 
 
-def sample_windows(rng: jax.Array, data: wm.Steps, length: int, batch: int) -> wm.Steps:
-    """`batch` random stretches of `length` periods -> leaves (length, batch, ...)."""
+def sample_windows(
+    rng: jax.Array, data: wm.Steps, length: int, batch: int, oldest: int | jax.Array = 0
+) -> wm.Steps:
+    """`batch` random stretches of `length` periods -> leaves (length, batch, ...).
+
+    oldest: where the first period is when `data` is a ring; no stretch crosses it.
+    """
     k_t, k_env = jax.random.split(rng)
     n_time, n_envs = data.end.shape
     start = jax.random.randint(k_t, (batch,), 0, n_time - length + 1)
     env = jax.random.randint(k_env, (batch,), 0, n_envs)
-    t = start + jp.arange(length)[:, None]
+    t = (oldest + start + jp.arange(length)[:, None]) % n_time
     return jax.tree_util.tree_map(lambda x: x[t, env], data)
 
 

@@ -125,6 +125,11 @@ def check_windows_are_consecutive():
     for name, w in windows.items():
         assert (jp.diff(w, axis=0) == 100).all(), name
     assert set(np.unique(windows["random"])) == set(np.unique(tag)), "some periods never drawn"
+
+    # the same periods as a ring whose newest entry sits just before its oldest
+    ring = jax.tree_util.tree_map(lambda x: jp.roll(x, 23, axis=0), steps)
+    w = fit.sample_windows(jax.random.PRNGKey(0), ring, 9, 5000, oldest=23).joint_acc
+    assert np.array_equal(w, windows["random"]), "a window crossed the end of the ring"
     print("window sampling check ok: consecutive periods of one env, all of them reachable")
 
 

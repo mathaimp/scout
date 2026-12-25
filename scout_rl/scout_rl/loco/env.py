@@ -91,7 +91,8 @@ class LocoEnv:
         self.curriculum = self.terrain and cfg.curriculum.enabled
         self.n_levels = cfg.sim.terrain.levels if self.terrain else 1
 
-    def _sample_command(self, rng):
+    def sample_command(self, rng):
+        """-> (command (3,), mode, heading offset, periods until the next one)."""
         c = self.cfg.cmd
         k = jax.random.split(rng, 8)
         vx = jax.random.uniform(k[0], minval=c.vx_range[0], maxval=c.vx_range[1])
@@ -185,7 +186,7 @@ class LocoEnv:
                 jax.random.fold_in(rng, 7), (), 0, self.cfg.curriculum.init_max_level + 1
             )
         sim_state = self.sim.reset(k[0], joint_pos=self.q_stand, level=level, yaw=yaw)
-        cmd, mode, offset, timer = self._sample_command(k[1])
+        cmd, mode, offset, timer = self.sample_command(k[1])
         yaw_meas = self.sim.measure_yaw(sim_state, k[5])
         heading = heading_fn.wrap(yaw_meas + offset)
         phi = jax.random.uniform(k[2])
@@ -250,16 +251,14 @@ class LocoEnv:
         # not a failure): beyond the heightfield there is no ground
         trunc = ((step >= cfg.episode_steps) | self.sim.near_edge(sim_state.data.qpos)) & ~done
 
-        rewards = self._rewards(
-            priv, sim_state, ctl["cmd_s"], ctl["last_action"], action, info, done
+        rewards = self.reward_terms(
+            priv, sim_state.qacc_sq, ctl["cmd_s"], ctl["last_action"], action, info, done
         )
-        w = cfg.rewards
-        pos = sum(w[k_] * v for k_, v in rewards.items() if k_ != "termination") * self.dt
-        reward = jp.maximum(pos, 0.0) + w["termination"] * rewards["termination"]
+        reward = self.total_reward(rewards)
 
         # command resample
         timer = info["timer"] - 1
-        new_cmd, new_mode, new_offset, new_timer = self._sample_command(k_cmd)
+        new_cmd, new_mode, new_offset, new_timer = self.sample_command(k_cmd)
         new_heading = heading_fn.wrap(yaw_meas + new_offset)
         resample = timer <= 0
         new_info = {
@@ -325,8 +324,20 @@ class LocoEnv:
         random = jax.random.randint(jax.random.fold_in(rng, 8), (), 0, self.n_levels)
         return jp.where(nxt >= self.n_levels, random, jp.maximum(nxt, 0))
 
-    def _rewards(self, priv, sim_state, cmd_s, a, raw, info, done):
-        """a: the clipped action the robot executed; raw: the policy output."""
+    def total_reward(self, terms: dict) -> jax.Array:
+        """Weighted sum of `reward_terms` for one control period, never negative before
+        the termination penalty."""
+        w = self.cfg.rewards
+        pos = sum(w[k] * v for k, v in terms.items() if k != "termination") * self.dt
+        return jp.maximum(pos, 0.0) + w["termination"] * terms["termination"]
+
+    def reward_terms(self, priv, qacc_sq, cmd_s, a, raw, info, done) -> dict:
+        """Unweighted terms (keys of LocoConfig.rewards).
+
+        priv: Sim.privileged; qacc_sq: (12,) mean squared joint acceleration; a: the
+        clipped action the robot executed; raw: the policy output; info: the env's info
+        before the step.
+        """
         cfg = self.cfg
         v, w = priv["base_linvel"], priv["base_angvel"]
         moving = command_speed(cmd_s, cfg.gait) > 0.02
@@ -340,7 +351,7 @@ class LocoEnv:
             "orientation": jp.sum(jp.square(priv["gravity"][:2])),
             "base_height": jp.square(priv["base_height"] - self.h_nom),
             "torques": jp.sum(jp.square(priv["torque"])),
-            "joint_acc": jp.sum(sim_state.qacc_sq),
+            "joint_acc": jp.sum(qacc_sq),
             "action_rate": jp.sum(jp.square(a - info["last_action"])),
             "action_acc": jp.sum(jp.square(a - 2 * info["last_action"] + info["prev_action"])),
             # on the raw output: beyond the +-1 clip the robot no longer changes,

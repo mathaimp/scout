@@ -34,7 +34,7 @@ from scout_rl.wm import state as ws
 
 # what the controller and the rewards read from LocoEnv's info
 INFO_KEYS = (
-    "cmd", "cmd_s", "mode", "heading", "yaw_meas", "phi", "act_level", "act_filt",
+    "cmd", "cmd_s", "mode", "heading", "yaw_meas", "steer", "phi", "act_level", "act_filt",
     "last_action", "prev_action", "q_target", "hist",
 )  # fmt: skip
 
@@ -83,7 +83,7 @@ class DreamEnv:
             yaw_err=sim.yaw_err,
             delay=sim.delay,
             domain=sim.domain,
-            info={k: state.info[k] for k in INFO_KEYS},
+            info={k: state.info[k] for k in INFO_KEYS if k in state.info},
             est=state.obs["est"],
         )
 
@@ -102,6 +102,10 @@ class DreamEnv:
             "mode": jp.where(new, mode.astype(info["mode"].dtype), info["mode"]),
             "heading": jp.where(new, heading, info["heading"]),
         }
+        if "steer" in info:  # here the heading is how far the target jumps aside
+            steer = info["steer"]
+            aside = jp.where(new, heading, 0.0)
+            info["steer"] = steer._replace(target=steer.target + aside)
         return dream._replace(info=info, state=wm.push(dream.state, valid * recorded.kick))
 
     def before(self, dream: Dream, action: jax.Array, rng: jax.Array):

@@ -137,6 +137,76 @@ def check_heading_hold():
     print("heading hold check ok: deadband, gain, cap, standing, steering, re-latch, wrap")
 
 
+def check_steering():
+    # the steering loop on a robot that is only a turn rate: it lags, turns too slowly and
+    # drifts to one side, and is seen through the simulator's sensor errors
+    from scout_rl.loco import steering
+    from scout_rl.sim import imu as imu_fn
+    from scout_rl.sim.config import DomainConfig
+
+    cfg, dom = steering.SteerConfig(enabled=True), DomainConfig()
+    dt, ramp, gravity = 0.02, 0.04, jp.array([0.0, 0.0, -1.0])
+
+    def heading_error(key, wz, gain, seconds=10.0):
+        k = jax.random.split(key, 7)
+        wander, noise, jumps = (
+            jax.random.uniform(k[i], maxval=top[1])
+            for i, top in enumerate(
+                (dom.compass_wander_range, dom.compass_noise_range, dom.compass_jump_rate_range)
+            )
+        )
+        bias = jax.random.uniform(k[3], minval=-1, maxval=1) * dom.gyro_bias_range
+        drift = 0.03 * jax.random.uniform(k[4], minval=-1, maxval=1)
+
+        def period(carry, key):
+            state, yaw, rate, err, asked = carry
+            k = jax.random.split(key, 3)
+            compass = imu_fn.compass_read(yaw, err, noise, k[0])
+            gyro = jp.array([0.0, 0.0, rate + bias + 0.02 * jax.random.normal(k[1])])
+            want, state = steering.step(state, gyro, gravity, compass, wz, True, ramp, cfg, dt)
+            step = jp.clip(want - asked[0], -ramp, ramp)
+            asked = jp.concatenate([asked[:1] + step, asked[:-1]])  # 0.16 s of lag
+            rate = gain * asked[-1] + drift
+            err = imu_fn.compass_update(
+                err, wander, jumps, dom.compass_jump_size, dom.compass_wander_tau, dt, k[2]
+            )
+            return (state, yaw + rate * dt, rate, err, asked), rate
+
+        start = noise * jax.random.normal(k[5])
+        carry = (steering.init(start, cfg), 0.0, 0.0, jp.zeros(2), jp.zeros(8))
+        steps = int(seconds / dt)
+        (_, yaw, *_), rates = jax.lax.scan(period, carry, jax.random.split(k[6], steps))
+        return jp.abs(steering.wrap(yaw - wz * seconds)), jp.mean(rates[150:])
+
+    keys = jax.random.split(jax.random.PRNGKey(0), 400)
+    errors = []
+    for wz, gain in ((0.0, 1.0), (0.05, 0.7), (-0.5, 0.95)):
+        err, rate = jax.jit(jax.vmap(heading_error, (0, None, None)))(keys, wz, gain)
+        errors.append(np.degrees(float(err.mean())))
+        assert errors[-1] < 1.8, (wz, errors)
+        assert abs(float(rate.mean()) - wz) < 0.05 * max(abs(wz), 0.05), (wz, float(rate.mean()))
+
+    def run(compass, wz, moving, periods, state=None):
+        state = steering.init(jp.array(compass(0)), cfg) if state is None else state
+        for t in range(periods):
+            asked, state = one(state, jp.zeros(3), gravity, compass(t), wz, moving)
+        return float(asked), state
+
+    one = jax.jit(lambda *a: steering.step(*a, ramp, cfg, dt))
+    # a 6 deg compass jump on a robot that does not turn: no reaction to speak of
+    asked, _ = run(lambda t: 0.1 * (t > 50), 0.0, True, 100)
+    assert abs(asked) < 0.02, asked
+    # standing: nothing asked, and a shove is not turned back when it walks again
+    asked, state = run(lambda t: 0.002 * t, 0.0, False, 200)
+    assert asked == 0.0
+    asked, _ = run(lambda t: 0.4, 0.0, True, 1, state)
+    assert abs(asked) < 0.02, asked
+    print(
+        "steering check ok: heading error after 10 s "
+        f"{' / '.join(f'{e:.1f}' for e in errors)} deg at 0 / 0.05 / -0.5 rad/s, jumps, standing"
+    )
+
+
 def check_joystick():
     from scout_rl.loco import joystick as js
     from scout_rl.loco.config import CommandConfig
@@ -677,6 +747,7 @@ def check_gait_from_ckpt():
     from dataclasses import asdict, replace
 
     from scout_rl.loco.config import LEGACY_GAIT, LocoConfig, gait_from_ckpt
+    from scout_rl.loco.steering import SteerConfig
 
     base = LocoConfig()
     with tempfile.TemporaryDirectory() as d:
@@ -687,6 +758,11 @@ def check_gait_from_ckpt():
             with open(os.path.join(d, "config.json"), "w") as f:
                 json.dump({"loco": {"gait": saved}}, f)
             assert gait_from_ckpt(base, ckpt).gait == want, gait_from_ckpt(base, ckpt).gait
+            assert not gait_from_ckpt(base, ckpt).steer.enabled
+        steer = SteerConfig(enabled=True, kp=2.0)
+        with open(os.path.join(d, "config.json"), "w") as f:
+            json.dump({"loco": {"gait": asdict(new.gait), "steer": asdict(steer)}}, f)
+        assert gait_from_ckpt(base, ckpt).steer == steer
         os.remove(os.path.join(d, "config.json"))
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
@@ -697,18 +773,26 @@ def check_gait_from_ckpt():
 
 
 def check_runtime_parity():
-    # the deployment runtime, fed only what the robot has (IMU gyro/gravity,
-    # compass yaw, stick command), must reproduce the training env's policy
-    # actions and joint targets step for step
     from dataclasses import replace
 
-    from scout_rl.loco import networks as nets
-    from scout_rl.loco.config import LocoConfig, PPOConfig
-    from scout_rl.loco.env import LocoEnv
-    from scout_rl.loco.runtime import Runtime
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.steering import SteerConfig
 
     cfg = LocoConfig()
     cfg = replace(cfg, sim=replace(cfg.sim, pushes=False))
+    runtime_parity(cfg, "heading hold")
+    runtime_parity(replace(cfg, steer=SteerConfig(enabled=True)), "steering")
+
+
+def runtime_parity(cfg, label):
+    # the deployment runtime, fed only what the robot has (IMU gyro/gravity,
+    # compass yaw, stick command), must reproduce the training env's policy
+    # actions and joint targets step for step
+    from scout_rl.loco import networks as nets
+    from scout_rl.loco.config import PPOConfig
+    from scout_rl.loco.env import LocoEnv
+    from scout_rl.loco.runtime import Runtime
+
     env = LocoEnv(cfg, 1)
     params = nets.init_params(
         jax.random.PRNGKey(0),
@@ -761,7 +845,7 @@ def check_runtime_parity():
         st = nxt
     assert err_a < 1e-4 and err_q < 1e-4, (err_a, err_q)
     print(
-        f"runtime parity check ok: {steps} steps (walk, turn, sideways, stop, heading hold), "
+        f"runtime parity check ok: {steps} steps (walk, turn, sideways, stop, {label}), "
         f"max |action diff| {err_a:.1e}, max |target diff| {err_q:.1e} rad"
     )
 
@@ -772,6 +856,7 @@ def main():
     check_gait_continuity()
     check_stance_velocity()
     check_heading_hold()
+    check_steering()
     check_joystick()
     check_stress_scenarios()
     check_stand_residuals()

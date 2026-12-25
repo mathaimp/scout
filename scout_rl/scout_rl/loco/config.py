@@ -5,6 +5,7 @@ import os
 import warnings
 from dataclasses import dataclass, field, fields, replace
 
+from scout_rl.loco.steering import SteerConfig
 from scout_rl.sim.config import SimConfig
 
 
@@ -112,6 +113,7 @@ class LocoConfig:
     sim: SimConfig = field(default_factory=SimConfig)  # 50 Hz, full DR, 66-86 ms
     gait: GaitConfig = field(default_factory=GaitConfig)
     cmd: CommandConfig = field(default_factory=CommandConfig)
+    steer: SteerConfig = field(default_factory=SteerConfig)  # replaces the heading hold
     rewards: dict = field(default_factory=lambda: dict(DEFAULT_REWARDS))
     curriculum: CurriculumConfig = field(default_factory=CurriculumConfig)
 
@@ -179,8 +181,8 @@ LEGACY_GAIT = {"stand_res_frac": 1.0, "dh_up": 0.5, "act_wz_weight": 0.15}
 
 
 def gait_from_ckpt(cfg: LocoConfig, ckpt: str, act_wz_weight: float | None = None) -> LocoConfig:
-    """`cfg` with the gait the checkpoint was trained with (from config.json in
-    its folder), so a policy always runs on its own trajectory generator: gait
+    """`cfg` with the gait and steering the checkpoint was trained with (from
+    config.json in its folder), so a policy always runs on its own controller:
     changes in this file must not silently change older policies.
 
     act_wz_weight overrides the saved value: policies trained at 0.15 turn
@@ -191,15 +193,17 @@ def gait_from_ckpt(cfg: LocoConfig, ckpt: str, act_wz_weight: float | None = Non
         saved = {}
     else:
         with open(path) as f:
-            saved = json.load(f)["loco"]["gait"]
-    known = {f.name for f in fields(GaitConfig)}
-    kw = {
-        **LEGACY_GAIT,
-        **{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in known},
-    }
+            saved = json.load(f)["loco"]
+
+    def known(cls, values):
+        names = {f.name for f in fields(cls)}
+        return {k: tuple(v) if isinstance(v, list) else v for k, v in values.items() if k in names}
+
+    kw = {**LEGACY_GAIT, **known(GaitConfig, saved.get("gait", {}))}
     if act_wz_weight is not None:
         kw["act_wz_weight"] = act_wz_weight
-    return replace(cfg, gait=replace(cfg.gait, **kw))
+    steer = SteerConfig(**known(SteerConfig, saved.get("steer", {})))
+    return replace(cfg, gait=replace(cfg.gait, **kw), steer=steer)
 
 
 def v2_conditions(cfg: LocoConfig) -> LocoConfig:

@@ -188,7 +188,10 @@ class LocoEnv:
         sim_state = self.sim.reset(k[0], joint_pos=self.q_stand, level=level, yaw=yaw)
         cmd, mode, offset, timer = self.sample_command(k[1])
         yaw_meas = self.sim.measure_yaw(sim_state, k[5])
-        heading = heading_fn.wrap(yaw_meas + offset)
+        # steering starts on the robot's own heading; `heading` then holds the offset that
+        # step() gives it with a new command
+        steer = self.cfg.steer.enabled
+        heading = jp.zeros(()) if steer else heading_fn.wrap(yaw_meas + offset)
         phi = jax.random.uniform(k[2])
         priv = self.sim.privileged(sim_state)
         gyro, grav = self.sim.measure_imu(sim_state, k[3])
@@ -200,6 +203,7 @@ class LocoEnv:
             "mode": mode,
             "heading": heading,
             "yaw_meas": yaw_meas,
+            **self.ctrl.init_steering(yaw_meas),
             "timer": timer,
             "phi": phi,
             "act_level": jp.zeros(()),
@@ -259,8 +263,15 @@ class LocoEnv:
         # command resample
         timer = info["timer"] - 1
         new_cmd, new_mode, new_offset, new_timer = self.sample_command(k_cmd)
-        new_heading = heading_fn.wrap(yaw_meas + new_offset)
         resample = timer <= 0
+        if cfg.steer.enabled:
+            # practise corrections: in heading mode the target jumps aside
+            new_heading = jp.where(new_mode == 3, new_offset, 0.0)
+            steer = ctl["steer"]
+            aside = jp.where(resample, new_heading, 0.0)
+            steering = {"steer": steer._replace(target=steer.target + aside)}
+        else:
+            new_heading, steering = heading_fn.wrap(yaw_meas + new_offset), {}
         new_info = {
             "rng": rng,
             "cmd": jp.where(resample, new_cmd, info["cmd"]),
@@ -268,6 +279,7 @@ class LocoEnv:
             "mode": jp.where(resample, new_mode, info["mode"]),
             "heading": jp.where(resample, new_heading, ctl["heading"]),
             "yaw_meas": yaw_meas,
+            **steering,
             "timer": jp.where(resample, new_timer, timer),
             "phi": ctl["phi"],
             "act_level": ctl["act_level"],

@@ -4,9 +4,10 @@ Everything the robot's computer does each 50 Hz control period, shared
 verbatim by the training env (loco/env.py) and the deployment runtime
 (loco/runtime.py) so the two cannot drift apart:
 
-  command(): heading hold on the compass yaw -> rate limit (joystick
-             shaping) -> action filter -> gait activation -> trot
-             generator -> exact IK -> per-substep joint targets
+  command(): steering (or, for older policies, heading hold on the compass
+             yaw) -> rate limit (joystick shaping) -> action filter ->
+             gait activation -> trot generator -> exact IK -> per-substep
+             joint targets
   observe(): BNO055 gyro/gravity + own state -> actor obs history
 
 It needs only the CPU MjModel (geometry, joint ranges, stand keyframe);
@@ -21,6 +22,7 @@ from scout_rl import constants as C
 from scout_rl.loco import gait as gait_fn
 from scout_rl.loco import heading as heading_fn
 from scout_rl.loco import kinematics as kin
+from scout_rl.loco import steering
 from scout_rl.loco.config import LocoConfig
 
 ACTION_SIZE = 14  # [df, dh, 4 x (dx, dy, dz)]
@@ -53,6 +55,7 @@ class Controller:
         zeros_a = jp.zeros(ACTION_SIZE)
         now = self.actor_obs(gyro, grav, jp.zeros(3), phi, self.cfg.gait.f0, zeros_a, self.q_stand)
         return {
+            **self.init_steering(yaw),
             "cmd_s": jp.zeros(3),
             "heading": yaw if heading is None else heading,
             "yaw_meas": yaw,
@@ -64,6 +67,11 @@ class Controller:
             "q_target": self.q_stand,
             "hist": jp.tile(now, (self.cfg.history, 1)),
         }
+
+    def init_steering(self, yaw) -> dict:
+        """The steering's part of the state, empty for policies on the heading hold."""
+        steer = self.cfg.steer
+        return {"steer": steering.init(yaw, steer)} if steer.enabled else {}
 
     def actor_obs(self, gyro, grav, cmd_s, phi, f, last_action, q_target):
         g = self.cfg.gait
@@ -81,19 +89,28 @@ class Controller:
     def command(self, state, action, cmd, hold, yaw_meas):
         """One control period: -> (targets (n_sub, 12), updated state keys + "f").
 
-        cmd: raw (stick) [vx, vy, wz]; hold: heading hold on; yaw_meas:
-        compass yaw at the start of the period.
+        cmd: raw (stick) [vx, vy, wz]; hold: heading hold on (steering is always
+        on and ignores it); yaw_meas: compass yaw at the start of the period.
         """
         cfg, g = self.cfg, self.cfg.gait
         a = jp.clip(action, -1.0, 1.0)
         act_new = state["act_filt"] + self.alpha * (a - state["act_filt"])
 
-        # command: heading hold on the compass yaw, then the rate limit
-        wz_hold, heading = heading_fn.hold_step(
-            state["heading"], yaw_meas, state["yaw_meas"], cmd[2], jp.linalg.norm(cmd[:2]), cfg.cmd
-        )
-        cmd_eff = jp.where(hold, cmd.at[2].set(wz_hold), cmd)
-        heading = jp.where(hold, heading, state["heading"])
+        # turn rate: steering or heading hold, then the rate limit
+        if cfg.steer.enabled:
+            wz, steer = self._steer(state, cmd, yaw_meas)
+            cmd_eff, heading, extra = cmd.at[2].set(wz), state["heading"], {"steer": steer}
+        else:
+            wz_hold, heading = heading_fn.hold_step(
+                state["heading"],
+                yaw_meas,
+                state["yaw_meas"],
+                cmd[2],
+                jp.linalg.norm(cmd[:2]),
+                cfg.cmd,
+            )
+            cmd_eff, extra = jp.where(hold, cmd.at[2].set(wz_hold), cmd), {}
+            heading = jp.where(hold, heading, state["heading"])
         ramp = jp.array([cfg.cmd.ramp_v, cfg.cmd.ramp_v, cfg.cmd.ramp_wz]) * self.dt
         cmd_s = state["cmd_s"] + jp.clip(cmd_eff - state["cmd_s"], -ramp, ramp)
 
@@ -105,6 +122,7 @@ class Controller:
 
         targets, phi, f = self.targets(state, act_new, cmd_s, lvl)
         return targets, {
+            **extra,
             "cmd_s": cmd_s,
             "heading": heading,
             "yaw_meas": yaw_meas,
@@ -116,6 +134,25 @@ class Controller:
             "prev_action": state["last_action"],
             "q_target": targets[-1],
         }
+
+    def _steer(self, state, cmd, yaw_meas):
+        cfg = self.cfg
+        last = state["hist"][-1]  # opens with the newest gyro and gravity reading
+        # commands are given, not chosen: when a policy is trained by differentiating
+        # through this code, it gets no credit for changing its own command
+        return jax.lax.stop_gradient(
+            steering.step(
+                state["steer"],
+                last[:3],
+                last[3:6],
+                yaw_meas,
+                cmd[2],
+                command_speed(cmd, cfg.gait) > heading_fn.STAND_EPS,
+                cfg.cmd.ramp_wz * self.dt,
+                cfg.steer,
+                self.dt,
+            )
+        )
 
     def targets(self, state, act_new, cmd_new, lvl_new):
         """Per-substep joint targets, linearly interpolating everything the

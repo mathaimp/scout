@@ -112,10 +112,57 @@ def check_model_window():
     print("model window check ok: imagines from the first state, stops at episode ends")
 
 
+def gpu_available() -> bool:
+    return jax.default_backend() == "gpu"
+
+
+def check_recorded_targets_make_the_torque():
+    # recorded targets + servo law must give the simulator's torque: a wrong delay,
+    # offset or substep would not
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.sim import domain as dom_fn
+    from scout_rl.sim import servo
+    from scout_rl.wm import collect
+
+    n, cfg = 16, LocoConfig()
+    env = collect.make_env(cfg, n)
+
+    def torque(rec, state):
+        kp, stall, _ = dom_fn.servo_params(state.sim.domain, cfg.sim)
+        # MuJoCo moves the joints with the new velocity, so this undoes the last substep
+        nxt = ws.robot_state(state.sim.data.qpos, state.sim.data.qvel)
+        q = nxt[ws.JOINT_POS] - cfg.sim.physics_dt * nxt[ws.JOINT_VEL]
+        lo, hi = env.sim.joint_lower, env.sim.joint_upper
+        deadband = state.sim.domain["deadband"]
+        return servo.servo_torque(rec["applied"][-1], q, kp, stall, deadband, 0.0, lo, hi)
+
+    @jax.jit
+    def period(state, key):
+        rec = jax.vmap(lambda s: collect.observe(env, s))(state)
+        action = jax.random.uniform(key, (n, env.action_size), minval=-1.0, maxval=1.0)
+        state = jax.vmap(env.step)(state, action)
+        return state, jax.vmap(torque)(rec, state), state.done | state.truncation
+
+    state = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(0), n))
+    err = largest = 0.0
+    for key in jax.random.split(jax.random.PRNGKey(1), 60):
+        state, tau, end = period(state, key)
+        going = ~np.asarray(end)
+        real = np.asarray(state.sim.torque)[going]
+        err = max(err, np.abs(np.asarray(tau)[going] - real).max())
+        largest = max(largest, np.abs(real).max())
+    assert largest > 1.0 and err < 0.02, (largest, err)
+    print(f"recorded-target check ok: torque error {err:.4f} of up to {largest:.2f} N*m")
+
+
 def main():
     check_state_matches_mujoco()
     check_applied_targets()
     check_model_window()
+    if not gpu_available():
+        print("\nno GPU visible to JAX: skipping the simulator check")
+        return
+    check_recorded_targets_make_the_torque()
     print("\nall world-model checks passed")
 
 

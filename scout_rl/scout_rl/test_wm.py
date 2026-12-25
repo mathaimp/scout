@@ -7,12 +7,14 @@ import warp as wp
 
 wp.config.log_level = wp.LOG_WARNING  # no init banner or per-module "load ... took X ms" lines
 wp.init()
+import jax
 import jax.numpy as jp
 import mujoco
 import numpy as np
 
 from scout_rl import constants as C
 from scout_rl.loco import kinematics as kin
+from scout_rl.wm import model as wm
 from scout_rl.wm import state as ws
 
 
@@ -67,9 +69,53 @@ def check_applied_targets():
     print("applied-target check ok: same targets as the simulator's delay line (20-86 ms)")
 
 
+def _random_steps(rng, time, batch):
+    """Made-up but valid periods: near the stand pose, no episode ends."""
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    stand = np.zeros(ws.STATE_SIZE)
+    stand[ws.GRAVITY] = [0.0, 0.0, -1.0]
+    stand[ws.HEIGHT] = m.key_qpos[0, 2]
+    stand[ws.JOINT_POS] = m.key_qpos[0, C.QPOS_JOINT_START :]
+    lead = (time, batch)
+    q = stand[ws.JOINT_POS]
+    steps = wm.Steps(
+        state=stand + rng.normal(0.0, 0.05, (*lead, ws.STATE_SIZE)),
+        kick=rng.normal(0.0, 0.1, (*lead, 3)),
+        applied=q + rng.normal(0.0, 0.1, (*lead, 3, 12)),
+        issued=q + rng.normal(0.0, 0.1, (*lead, 5, 12)),
+        delay=rng.integers(33, 44, lead),
+        domain=rng.normal(1.0, 0.1, (*lead, ws.DOMAIN_SIZE)),
+        contact=rng.integers(0, 2, (*lead, 4)),
+        end=np.zeros(lead, bool),
+    )
+    steps = jax.tree_util.tree_map(lambda x: jp.asarray(x, jp.float32), steps)
+    return steps._replace(end=steps.end.astype(bool)), kin.geometry_from_model(m)
+
+
+def check_model_window():
+    # the model sees a window's first state only, and nothing past an episode's end counts
+    steps, geo = _random_steps(np.random.default_rng(0), 9, 16)
+    for mode in wm.TARGET_MODES:
+        cfg = wm.ModelConfig(hidden=(32, 32), targets=mode)
+        params = wm.init(jax.random.PRNGKey(0), cfg, steps, geo)
+        inputs = jax.tree_util.tree_map(lambda x: x[:-1], steps)
+        states, _ = wm.imagine_batch(params, cfg, steps.state[0], inputs, geo)
+        blind = inputs._replace(state=jp.full_like(inputs.state, jp.nan))
+        assert np.array_equal(
+            states, wm.imagine_batch(params, cfg, steps.state[0], blind, geo)[0]
+        ), "imagination read the recorded states"
+
+        ended = steps._replace(end=steps.end.at[3].set(True))
+        broken = ended._replace(state=ended.state.at[4:].add(100.0))
+        a, b = (wm.loss(params, cfg, w, geo)[0] for w in (ended, broken))
+        assert np.isfinite(a) and a == b, "states of the next episode entered the loss"
+    print("model window check ok: imagines from the first state, stops at episode ends")
+
+
 def main():
     check_state_matches_mujoco()
     check_applied_targets()
+    check_model_window()
     print("\nall world-model checks passed")
 
 

@@ -33,10 +33,12 @@ YAW, BIAS, OFFSET, WANDER = range(4)
 @dataclass(frozen=True)
 class SteerConfig:
     enabled: bool = False
-    kp: float = 1.5  # rad/s per rad of heading error
-    ki: float = 0.5  # rad/s^2 per rad; removes what the policy turns too slowly
+    # stiff, because policies trained for little wobble answer slow turn rates with only a
+    # fraction of them: a soft loop then lags and is still catching up seconds later
+    kp: float = 3.0  # rad/s per rad of heading error
+    ki: float = 2.0  # rad/s^2 per rad; removes what the policy turns too slowly
     trim_max: float = 0.3  # rad/s, largest correction
-    integral_max: float = 0.1  # rad/s
+    integral_max: float = 0.2  # rad/s
     # the ramp of the turn rate leaves the robot behind the command; make it up at this
     # rate (1/s) while the command lasts
     catch_up: float = 1.0

@@ -68,13 +68,13 @@ def check_ik_gradient():
     print("IK gradient check ok: matches finite differences, finite out of reach")
 
 
-def check_gait_continuity():
+def check_gait_continuity(gentle):
     # one leg over a full cycle at fine resolution: position and velocity
     # continuous everywhere (incl. lift-off / touch-down), apex = h
     duty, h, f = 0.6, 0.035, 2.0
     d = jp.array([[0.12, 0.03]] * 4)
     phases = jp.linspace(0.0, 1.0, 20001)[:-1]
-    pos = jax.vmap(lambda p: gait_fn.foot_offsets(jp.full(4, p), d, h, duty)[0])(phases)
+    pos = jax.vmap(lambda p: gait_fn.foot_offsets(jp.full(4, p), d, h, duty, gentle)[0])(phases)
     pos = np.asarray(pos)
     dt = (1.0 / f) / len(phases)
     vel = np.diff(pos, axis=0) / dt
@@ -85,7 +85,7 @@ def check_gait_continuity():
     overshoot = max(pos[:, 0].max() - 0.06, -0.06 - pos[:, 0].min())
     assert overshoot < 0.15 * 0.12, overshoot
     print(
-        f"gait continuity check ok: max |dv| per sample {acc_jump:.4f} m/s, "
+        f"gait continuity check ok (gentle swing {gentle}): max |dv| per sample {acc_jump:.4f} m/s, "
         f"apex {pos[:, 2].max() * 100:.1f} cm, swing overshoot {overshoot * 1000:.1f} mm"
     )
 
@@ -879,7 +879,8 @@ def runtime_parity(cfg, label):
 def main():
     check_kinematics_exact()
     check_ik_gradient()
-    check_gait_continuity()
+    check_gait_continuity(gentle=False)
+    check_gait_continuity(gentle=True)
     check_stance_velocity()
     check_heading_hold()
     check_steering()

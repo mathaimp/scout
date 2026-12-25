@@ -7,6 +7,8 @@ construction. Swing returns it with:
   xy: quintic Hermite whose end velocities equal the stance velocity
       (C1 at lift-off and touch-down — no velocity jumps),
   z:  h * 64 s^3 (1-s)^3 (zero velocity and acceleration at both ends).
+The gentle swing has the same positions and velocities at both ends but lower accelerations
+in between: xy cubic, z h * 16 s^2 (1-s)^2.
 """
 
 import jax
@@ -32,7 +34,15 @@ def _hermite5(s, p0, v0, p1, v1):
     return h00 * p0 + h10 * v0 + h01 * p1 + h11 * v1
 
 
-def foot_offsets(phase_i: jax.Array, d: jax.Array, h: jax.Array, duty: float) -> jax.Array:
+def _hermite3(s, p0, v0, p1, v1):
+    s2, s3 = s**2, s**3
+    h01 = 3 * s2 - 2 * s3
+    return (1 - h01) * p0 + (s - 2 * s2 + s3) * v0 + h01 * p1 + (s3 - s2) * v1
+
+
+def foot_offsets(
+    phase_i: jax.Array, d: jax.Array, h: jax.Array, duty: float, gentle: bool = False
+) -> jax.Array:
     """(4,) leg phases, (4, 2) strides, swing apex h -> (4, 3) offsets."""
     in_stance = phase_i < duty
     p = phase_i / duty  # stance progress
@@ -42,8 +52,8 @@ def foot_offsets(phase_i: jax.Array, d: jax.Array, h: jax.Array, duty: float) ->
     stance_xy = d * (0.5 - p)[:, None]
     # stance velocity in units of swing progress: -d * T_sw / T_st
     v = -d * ((1.0 - duty) / duty)
-    swing_xy = _hermite5(s[:, None], -0.5 * d, v, 0.5 * d, v)
-    swing_z = h * 64.0 * (s * (1.0 - s)) ** 3
+    swing_xy = (_hermite3 if gentle else _hermite5)(s[:, None], -0.5 * d, v, 0.5 * d, v)
+    swing_z = h * (4.0 * s * (1.0 - s)) ** (2 if gentle else 3)
 
     xy = jp.where(in_stance[:, None], stance_xy, swing_xy)
     z = jp.where(in_stance, 0.0, swing_z)

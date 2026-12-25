@@ -378,8 +378,9 @@ def check_env():
     )
 
 
-def check_taller_stance():
-    """The whole stance moves up: the robot starts at the new height and stays there."""
+def check_stance_settings():
+    """Taller, longer and wider than the keyframe: the robot starts in that stance and keeps
+    it, with each foot further out."""
     from dataclasses import replace
 
     from scout_rl.loco.config import LocoConfig
@@ -388,8 +389,11 @@ def check_taller_stance():
     cfg = LocoConfig()
     base = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
     heights = {}
+    feet = {}
     for taller in (0.0, 0.02):
-        env = LocoEnv(replace(base, gait=replace(base.gait, taller=taller)), 1)
+        gait = replace(base.gait, taller=taller, longer=taller / 2, wider=taller / 4)
+        env = LocoEnv(replace(base, gait=gait), 1)
+        feet[taller] = kin.legs_fk(env.q_stand, env.ctrl.geo)
         st = jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(0), 1))
         info = dict(st.info, cmd=jp.zeros((1, 3)), timer=jp.full_like(st.info["timer"], 10**6))
         info["mode"] = jp.zeros_like(info["mode"])
@@ -401,7 +405,9 @@ def check_taller_stance():
         heights[taller] = float(st.sim.data.qpos[0, 2])
     # the difference, because the servos let the body sag by the same few mm in both
     assert abs(heights[0.02] - heights[0.0] - 0.02) < 0.003, heights
-    print(f"taller stance ok: base at {heights[0.0]:.3f} m, {heights[0.02]:.3f} m with +20 mm")
+    grown = jp.abs(feet[0.02]) - jp.abs(feet[0.0])
+    assert jp.allclose(grown, jp.array([0.01, 0.005, 0.02]), atol=1e-5), grown
+    print(f"stance settings ok: base at {heights[0.0]:.3f} m, {heights[0.02]:.3f} m with +20 mm")
 
 
 def check_terrain_env():
@@ -894,7 +900,7 @@ def main():
         print("\nno GPU visible to JAX — skipping env check")
         return
     check_env()
-    check_taller_stance()
+    check_stance_settings()
     check_terrain_env()
     check_curriculum()
     check_stand_rewards()

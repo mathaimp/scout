@@ -26,16 +26,19 @@ class GaitConfig:
     df_max: float = 0.5  # Hz, policy frequency authority
     duty: float = 0.6  # stance fraction (walking trot)
     offsets: tuple = (0.0, 0.5, 0.5, 0.0)  # FL FR BL BR phase offsets
-    # m, how much taller than the stand keyframe the robot walks and stands. Straighter
-    # legs swing through a smaller angle, so the round feet roll less over the ground
+    # m, the stance relative to the stand keyframe, walking and standing: body higher, each
+    # foot further out along x and y. Straighter legs swing through a smaller angle, so the
+    # round feet roll less over the ground; a larger footprint rocks less when pushed
     taller: float = 0.0
+    longer: float = 0.0
+    wider: float = 0.0
     h0: float = 0.035  # m, nominal swing apex
-    dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
-    # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays
-    # 3.5 cm: a taller nominal step makes the bare generator sway, bounce and slip
     # swing curves of lower degree: less joint acceleration for the same step, but it jumps
     # at lift-off and touch-down
     gentle_swing: bool = False
+    dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
+    # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays
+    # 3.5 cm: a taller nominal step makes the bare generator sway, bounce and slip
     # more on flat ground
     dh_up: float = 1.0
     res_scale: tuple = (0.03, 0.03, 0.02)  # m, per-foot xyz residual authority

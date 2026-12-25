@@ -1,7 +1,7 @@
 """Improve a policy by differentiating its reward through the learned world model.
 
     python -m scout_rl.wm.train --name wm_v1 --init checkpoints/<run>/ckpt_N.npz
-        [--seed 0] [--iterations 1500] [--fresh] [--force]
+        [--seed 0] [--iterations 1500] [--reward feet_slip=-0.3] [--fresh] [--force]
 
 --fresh starts from untrained networks instead, i.e. from the bare trot generator; --init
 then only supplies the gait settings and the observation normalizer.
@@ -325,6 +325,14 @@ def _line(metrics: dict) -> str:
     return "  ".join(f"{k.split('/')[-1]} {float(v):.3g}" for k, v in metrics.items())
 
 
+def _reward_weight(text: str) -> tuple[str, float]:
+    """'name=weight' of a LocoConfig reward."""
+    name, _, weight = text.partition("=")
+    if name not in LocoConfig().rewards:
+        raise argparse.ArgumentTypeError(f"no reward {name!r}")
+    return name, float(weight)
+
+
 def train(cfg: LocoConfig, tc: TrainConfig) -> None:
     if tc.buffer_steps % tc.env_steps:
         raise ValueError("buffer_steps must be a multiple of env_steps")
@@ -382,6 +390,13 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--name", required=True, help="run name, _s<seed> is appended")
     p.add_argument("--init", required=True, help="checkpoint to improve")
+    p.add_argument(
+        "--reward",
+        type=_reward_weight,
+        action="append",
+        default=[],
+        help="name=weight, overrides one reward weight for this run (repeatable)",
+    )
     p.add_argument("--fresh", action="store_true", help="start from untrained networks")
     p.add_argument("--force", action="store_true", help="reuse an existing run name")
     for field, kind in (("seed", int), ("iterations", int), ("horizon", int), ("policy_lr", float)):
@@ -402,7 +417,8 @@ def main():
         horizon=args.horizon,
         policy_lr=args.policy_lr,
     )
-    train(gait_from_ckpt(LocoConfig(), args.init), tc)
+    cfg = gait_from_ckpt(LocoConfig(), args.init)
+    train(replace(cfg, rewards={**cfg.rewards, **dict(args.reward)}), tc)
 
 
 if __name__ == "__main__":

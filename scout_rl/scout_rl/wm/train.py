@@ -41,6 +41,7 @@ import jax
 import jax.numpy as jp
 import optax
 
+from scout_rl import constants as C
 from scout_rl.loco import networks as nets
 from scout_rl.loco.config import LocoConfig, PPOConfig, gait_from_ckpt
 from scout_rl.loco.env import LocoState
@@ -87,6 +88,15 @@ class TrainConfig:
 
     log_every: int = 10
     ckpt_every: int = 250
+
+
+# reward terms logged as a root mean square, in the units of the scoreboard: name, number of
+# squares the term adds up
+LOGGED_TERMS = {
+    "ang_vel_xy": ("wobble", 1),
+    "lin_vel_z": ("vertical", 1),
+    "joint_acc": ("joint_acc", C.NUM_JOINTS),
+}
 
 
 class TrainState(NamedTuple):
@@ -141,13 +151,18 @@ class Trainer:
             kick = jax.random.uniform(k_dir, (n, 2), minval=-1.0, maxval=1.0) * self.push_speed
             kick *= jax.random.bernoulli(k_do, self.push_prob, (n, 1))
             state, record = collect.period(self.env, state, action, kick)
-            return state, (record, state.reward, state.done)
+            terms = {k: state.info["rewards"][k] for k in LOGGED_TERMS}
+            return state, (record, state.reward, state.done, terms)
 
         keys = jax.random.split(rng, self.tc.env_steps)
-        env_state, (data, reward, done) = jax.lax.scan(one, env_state, keys)
+        env_state, (data, reward, done, terms) = jax.lax.scan(one, env_state, keys)
         score = {
             "sim/reward": jp.mean(reward, where=self.honest) / self.env.dt,
             "sim/falls_per_min": jp.mean(done, where=self.honest) * 60.0 / self.env.dt,
+            **{
+                f"sim/{name}": jp.sqrt(jp.mean(terms[k], where=self.honest) / LOGGED_TERMS[k][1])
+                for k, (name, _) in LOGGED_TERMS.items()
+            },
         }
         return env_state, data, score
 

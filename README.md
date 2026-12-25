@@ -14,7 +14,7 @@ delay, deadband, backlash and limited torque.
 |---|---|
 | Walking on flat ground (MuJoCo, Gazebo) | works: 0.6 m/s forward, 0.4 m/s back, 0.3 m/s sideways, 0.8 rad/s turning |
 | Lidar odometry and Nav2 in Gazebo | works, without a map |
-| World-model training (`scout_rl/wm`) | experimental, flat ground only; on the `world-model` branch for now |
+| World-model training (`scout_rl/wm`) | experimental, flat ground only |
 | Real robot | stands up and lies down; walking is not connected yet |
 
 ## How it works
@@ -148,8 +148,6 @@ python -m scout_rl.loco.diag stand CHECKPOINT        # why it behaves as it does
 
 ### World-model training (experimental)
 
-This code is on the `world-model` branch for now.
-
 Instead of PPO's trial and error, this learns a neural model of the simulated robot and improves
 the policy by following the gradient of the reward through it. It starts from an existing
 checkpoint, and the result loads in all the tools above.
@@ -203,7 +201,7 @@ policy's checkpoint):
 ```
 python -m scout_rl.test_sim
 python -m scout_rl.test_loco
-python -m scout_rl.test_wm    # world-model branch only
+python -m scout_rl.test_wm
 ```
 
 ## Credits and licences

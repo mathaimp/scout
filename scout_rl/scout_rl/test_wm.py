@@ -177,11 +177,12 @@ def check_recorded_targets_make_the_torque():
     print(f"recorded-target check ok: torque error {err:.4f} of up to {largest:.2f} N*m")
 
 
-def _noise_free_env(n, resample_s):
+def _noise_free_env(n, resample_s, steer=False):
     """Dreams and the simulator draw different sensor noise, so comparing them needs none."""
     from dataclasses import replace
 
     from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.steering import SteerConfig
     from scout_rl.wm import collect
     from scout_rl.wm.dream import DreamEnv
 
@@ -191,6 +192,8 @@ def _noise_free_env(n, resample_s):
     imu = replace(cfg.sim.imu, gyro_noise=0.0, gravity_noise=0.0)
     cmd = replace(cfg.cmd, resample_s=resample_s)
     cfg = replace(cfg, cmd=cmd, sim=replace(cfg.sim, domain=domain, imu=imu))
+    rewards = {**cfg.rewards, "mean_speed": 1.0}
+    cfg = replace(cfg, steer=SteerConfig(enabled=steer), rewards=rewards)
     env = collect.make_env(cfg, n)
     return cfg, env, DreamEnv(env, cfg)
 
@@ -263,7 +266,7 @@ def check_corrected_dream_repeats_simulation():
     from scout_rl.wm import collect
 
     n, horizon = 64, 40
-    cfg, env, dream_env = _noise_free_env(n, resample_s=(0.1, 0.8))
+    cfg, env, dream_env = _noise_free_env(n, resample_s=(0.1, 0.8), steer=True)
 
     def simulate(state, key):
         k_act, k_kick, k_do = jax.random.split(key, 3)

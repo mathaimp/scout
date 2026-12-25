@@ -35,7 +35,7 @@ from scout_rl.wm import state as ws
 # what the controller and the rewards read from LocoEnv's info
 INFO_KEYS = (
     "cmd", "cmd_s", "mode", "heading", "yaw_meas", "steer", "phi", "act_level", "act_filt",
-    "last_action", "prev_action", "q_target", "hist",
+    "last_action", "prev_action", "q_target", "speed_err", "hist",
 )  # fmt: skip
 
 
@@ -169,6 +169,7 @@ class DreamEnv:
             fell,
         )
         keep = {k: dream.info[k] for k in ("cmd", "mode")}
+        keep["speed_err"] = self.env.mean_speed_error(priv, ctl["cmd_s"], dream.info)
         dream = dream._replace(
             state=nxt,
             yaw=dream.yaw + 0.5 * self.dt * (ws.yaw_rate(dream.state) + ws.yaw_rate(nxt)),

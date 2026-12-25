@@ -211,6 +211,7 @@ class LocoEnv:
             "last_action": zeros_a,
             "prev_action": zeros_a,
             "q_target": self.q_stand,
+            "speed_err": jp.zeros(2),
             "step": jp.zeros((), jp.int32),
             "rewards": {k_: jp.zeros(()) for k_ in self.cfg.rewards},
             "final_critic": jp.zeros(self.critic_size),
@@ -287,6 +288,7 @@ class LocoEnv:
             "last_action": ctl["last_action"],
             "prev_action": ctl["prev_action"],
             "q_target": ctl["q_target"],
+            "speed_err": self.mean_speed_error(priv, ctl["cmd_s"], info),
             "step": step,
             "rewards": rewards,
             "hist": hist,
@@ -343,6 +345,12 @@ class LocoEnv:
         pos = sum(w[k] * v for k, v in terms.items() if k != "termination") * self.dt
         return jp.maximum(pos, 0.0) + w["termination"] * terms["termination"]
 
+    def mean_speed_error(self, priv, cmd_s, info) -> jax.Array:
+        """(2,) low-pass of the horizontal velocity error, including this period."""
+        error = priv["base_linvel"][:2] - cmd_s[:2]
+        alpha = self.dt / (self.cfg.mean_speed_tau + self.dt)
+        return info["speed_err"] + alpha * (error - info["speed_err"])
+
     def reward_terms(self, priv, qacc_sq, cmd_s, a, raw, info, done) -> dict:
         """Unweighted terms (keys of LocoConfig.rewards).
 
@@ -358,6 +366,13 @@ class LocoEnv:
         return {
             "track_lin": jp.exp(-jp.sum(jp.square(cmd_s[:2] - v[:2])) / cfg.track_sigma_lin),
             "track_ang": jp.exp(-jp.square(cmd_s[2] - w[2]) / cfg.track_sigma_ang),
+            # heavy tails: a pushed robot still gains by getting back to speed
+            "mean_speed": 1.0
+            / (
+                1.0
+                + jp.sum(jp.square(self.mean_speed_error(priv, cmd_s, info)))
+                / cfg.mean_speed_scale**2
+            ),
             "lin_vel_z": jp.square(v[2]),
             "ang_vel_xy": jp.sum(jp.square(w[:2])),
             "orientation": jp.sum(jp.square(priv["gravity"][:2])),

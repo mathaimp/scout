@@ -74,6 +74,9 @@ class CommandConfig:
 DEFAULT_REWARDS = {
     "track_lin": 1.5,
     "track_ang": 0.8,
+    # error of the velocity averaged over about a stride: the terms above hardly feel a
+    # steady 5%, and they also punish the harmless swaying within a stride
+    "mean_speed": 0.0,
     "lin_vel_z": -20.0,  # strong enough to matter at the 0.03 m/s trot dip
     "ang_vel_xy": -0.05,
     "orientation": -5.0,
@@ -122,6 +125,8 @@ class LocoConfig:
 
     track_sigma_lin: float = 0.1  # exp kernel on squared xy velocity error
     track_sigma_ang: float = 0.1  # tight enough that ignoring a slow turn costs reward
+    mean_speed_tau: float = 0.5  # s, averaging time of the velocity error
+    mean_speed_scale: float = 0.03  # m/s, error that halves the mean_speed reward
     soft_limit: float = 0.95  # fraction of joint range before penalty
 
     # termination

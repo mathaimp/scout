@@ -418,14 +418,14 @@ def _jsonable(x):
     return x
 
 
-def run_group(name, ckpt, per, outdir, act_wz_weight=None):
-    from scout_rl.loco.config import gait_from_ckpt
+def run_policies(name, ckpt, per, policies, act_wz_weight=None, seed=0):
+    """One group for each of `policies` {name: policy or None (generator)}, all on the
+    gait of `ckpt`. -> {name: dict(rows=per command, summary=per scenario)}"""
     from scout_rl.loco.env import LocoEnv
-    from scout_rl.loco.evaluate import rollout, summarize
-    from scout_rl.loco.networks import load_actor
+    from scout_rl.loco.evaluate import config_for, rollout, summarize
 
     g = GROUPS[name]
-    cfg = gait_from_ckpt(group_config(g), ckpt, act_wz_weight)  # generator rows: same gait
+    cfg = config_for(ckpt, group_config(g), act_wz_weight)
     n = per * 4 * len(C_SCHEDULES) if g.get("schedule") else len(g["scen"]) * len(g["cmds"]) * per
     env = LocoEnv(cfg, n)
     if g.get("schedule"):
@@ -455,10 +455,19 @@ def run_group(name, ckpt, per, outdir, act_wz_weight=None):
     assert len(labels) == n, (len(labels), n)
     kw = dict(seconds=g.get("seconds", 10.0), window_s=g.get("window", 3.0), override=override)
     res = {}
-    for who, pol in (("policy", load_actor(ckpt)), ("generator", None)):
-        m = rollout(env, pol, cmd_at, hold, **kw)
+    for who, pol in policies.items():
+        m = rollout(env, pol, cmd_at, hold, seed=seed, **kw)
         rows = summarize(m, labels, cmds_nominal)
         res[who] = dict(rows=rows, summary=aggregate(rows, scen_names))
+    return res
+
+
+def run_group(name, ckpt, per, outdir, act_wz_weight=None):
+    from scout_rl.loco.networks import load_actor
+
+    g = GROUPS[name]
+    policies = {"policy": load_actor(ckpt), "generator": None}
+    res = run_policies(name, ckpt, per, policies, act_wz_weight)
     md = table(name, g["desc"], res["policy"]["summary"], res["generator"]["summary"])
     print("\n" + md, flush=True)
     with open(os.path.join(outdir, f"{name}.json"), "w") as f:

@@ -27,8 +27,10 @@ from scout_rl.loco.config import LocoConfig, gait_from_ckpt
 from scout_rl.loco.controller import Controller
 
 
-def f32(x):
-    return jp.asarray(x, jp.float32)
+def f32(x) -> np.ndarray:
+    """Input for a jitted function. NumPy on purpose: converting the few numbers of a
+    reading to JAX arrays one by one takes several times longer than the control step."""
+    return np.asarray(x, np.float32)
 
 
 class Runtime:
@@ -106,8 +108,8 @@ class Runtime:
             f32(grav),
             f32(yaw),
             f32(cmd),
-            jp.asarray(bool(hold)),
-            jp.asarray(self._fresh),
+            np.bool_(hold),
+            np.bool_(self._fresh),
         )
         self.out = {k: out[k] for k in ("cmd_s", "phi", "f", "last_action", "q_target")}
         self._fresh = False

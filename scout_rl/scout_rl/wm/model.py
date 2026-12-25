@@ -39,6 +39,7 @@ class Steps(NamedTuple):
     contact: jax.Array  # (..., 4) foot contacts at the end of the period
     joint_acc: jax.Array  # (...,) squared joint acceleration, period mean, summed over joints
     end: jax.Array  # (...,) bool: the episode ended, the next state is a new episode
+    order: jax.Array  # (..., 5) command, its mode and heading target in force; the model ignores it
 
 
 class Prediction(NamedTuple):
@@ -120,6 +121,38 @@ def imagine_batch(params: dict, state: jax.Array, steps: Steps, geo: kin.LegGeom
 def same_episode(steps: Steps) -> jax.Array:
     """(time - 1, ...) 1.0 where state[t + 1] still belongs to the episode of state[0]."""
     return jp.cumprod(1.0 - steps.end[:-1], axis=0)
+
+
+class Correction(NamedTuple):
+    """What the simulator did beyond the model's prediction, per period."""
+
+    state: jax.Array  # (..., STATE_SIZE)
+    contact: jax.Array  # (..., 4)
+    log_joint_acc: jax.Array  # (...,)
+
+
+def corrections(params: dict, recorded: Steps, geo: kin.LegGeometry) -> Correction:
+    """One-period model errors along a recorded stretch (k + 1, ...) of one robot -> (k, ...).
+
+    Added to the model's predictions, they make it reproduce the recording exactly for the
+    recorded commands, so that it only has to be right about the effect of changing them
+    ("on-policy corrections", Froehlich et al. 2022). Zero once the recorded episode ended.
+    """
+
+    def one(step: Steps, nxt: jax.Array) -> Correction:
+        out = predict(params, push(step.state, step.kick), step.applied, step.domain, geo)
+        return Correction(
+            nxt - out.state,
+            step.contact - jax.nn.sigmoid(out.contact_logits),
+            jp.log(step.joint_acc) - out.log_joint_acc,
+        )
+
+    inputs = jax.tree_util.tree_map(lambda x: x[:-1], recorded)
+    alive = same_episode(recorded)
+    fix = jax.vmap(one)(inputs, recorded.state[1:])
+    return jax.tree_util.tree_map(
+        lambda x: jp.where(alive.reshape(-1, *[1] * (x.ndim - 1)) > 0, x, 0.0), fix
+    )
 
 
 def loss(params: dict, cfg: ModelConfig, window: Steps, geo: kin.LegGeometry):

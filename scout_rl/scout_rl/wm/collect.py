@@ -44,7 +44,9 @@ def make_env(
 def observe(env: LocoEnv, state: LocoState) -> dict:
     """The part of a `Steps` record known before the period starts, for one robot."""
     sim = state.sim
+    info = state.info
     return {
+        "order": jp.concatenate([info["cmd"], jp.stack([info["mode"], info["heading"]])]),
         "state": ws.robot_state(sim.data.qpos, sim.data.qvel),
         "applied": ws.servo_goals(
             sim.target_buf,

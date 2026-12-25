@@ -88,6 +88,7 @@ def _random_steps(rng, time, batch):
         contact=rng.integers(0, 2, (*lead, 4)),
         joint_acc=rng.uniform(1e3, 1e5, lead),
         end=np.zeros(lead, bool),
+        order=np.zeros((*lead, 5)),
     )
     steps = jax.tree_util.tree_map(lambda x: jp.asarray(x, jp.float32), steps)
     return steps._replace(end=steps.end.astype(bool)), kin.geometry_from_model(m)
@@ -176,22 +177,28 @@ def check_recorded_targets_make_the_torque():
     print(f"recorded-target check ok: torque error {err:.4f} of up to {largest:.2f} N*m")
 
 
-def check_dream_matches_env():
-    # given the simulator's own physics, a dream must give LocoEnv's observations and
-    # rewards; sensor noise is off because the two draw different random numbers
+def _noise_free_env(n, resample_s):
+    """Dreams and the simulator draw different sensor noise, so comparing them needs none."""
     from dataclasses import replace
 
     from scout_rl.loco.config import LocoConfig
     from scout_rl.wm import collect
     from scout_rl.wm.dream import DreamEnv
 
-    n, cfg = 32, LocoConfig()
+    cfg = LocoConfig()
     quiet = {"compass_noise_range": (0.0, 0.0), "compass_wander_range": (0.0, 0.0)}
     domain = replace(cfg.sim.domain, compass_jump_rate_range=(0.0, 0.0), **quiet)
     imu = replace(cfg.sim.imu, gyro_noise=0.0, gravity_noise=0.0)
-    cfg = replace(cfg, sim=replace(cfg.sim, domain=domain, imu=imu))
+    cmd = replace(cfg.cmd, resample_s=resample_s)
+    cfg = replace(cfg, cmd=cmd, sim=replace(cfg.sim, domain=domain, imu=imu))
     env = collect.make_env(cfg, n)
-    dream_env = DreamEnv(env, cfg)
+    return cfg, env, DreamEnv(env, cfg)
+
+
+def check_dream_matches_env():
+    # given the simulator's own physics, a dream must give LocoEnv's observations and rewards
+    n = 32
+    cfg, env, dream_env = _noise_free_env(n, resample_s=(100.0, 100.0))
 
     @jax.jit
     def period(state, dream, key):
@@ -229,8 +236,6 @@ def check_dream_matches_env():
         return state, dream, gap, obs, state.done | state.truncation | (out.fell > 0)
 
     state = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(0), n))
-    timer = jp.full_like(state.info["timer"], 10**6)
-    state = state._replace(info={**state.info, "timer": timer})
     dream = jax.vmap(dream_env.start)(state)
     going, gaps, sizes = np.ones(n, bool), [], []
     for key in jax.random.split(jax.random.PRNGKey(1), 100):
@@ -252,6 +257,57 @@ def check_dream_matches_env():
     )
 
 
+def check_corrected_dream_repeats_simulation():
+    # with the recorded actions, corrections make even an untrained model repeat what the
+    # simulator did, through pushes, new commands and other robots' resets
+    from scout_rl.wm import collect
+
+    n, horizon = 64, 40
+    cfg, env, dream_env = _noise_free_env(n, resample_s=(0.1, 0.8))
+
+    def simulate(state, key):
+        k_act, k_kick, k_do = jax.random.split(key, 3)
+        action = 0.4 * jax.random.normal(k_act, (n, env.action_size))
+        kick = jax.random.uniform(k_kick, (n, 2), minval=-0.3, maxval=0.3)
+        kick *= jax.random.bernoulli(k_do, 0.1, (n, 1))
+        state, record = collect.period(env, state, action, kick)
+        return state, (record, action, state.reward)
+
+    state = jax.jit(jax.vmap(env.reset))(jax.random.split(jax.random.PRNGKey(0), n))
+    keys = jax.random.split(jax.random.PRNGKey(1), 2 * horizon + 1)
+    state, _ = jax.lax.scan(simulate, state, keys[:horizon])
+    start = jax.vmap(dream_env.start)(state)
+    _, (recorded, actions, reward) = jax.lax.scan(simulate, state, keys[horizon:])
+    model = wm.init(jax.random.PRNGKey(0), wm.ModelConfig(hidden=(32,)), recorded, env.ctrl.geo)
+
+    def replay(start, recorded, actions, key):
+        fix = wm.corrections(model, recorded, env.ctrl.geo)
+        valid = jp.append(1.0, wm.same_episode(recorded)[:-1]) > 0
+        periods = jax.tree_util.tree_map(lambda x: x[:-1], recorded)
+
+        def one(dream, x):
+            dream, out = dream_env.step(model, dream, *x)
+            return dream, (dream.state, out)
+
+        xs = (actions[:-1], periods, fix, valid, jax.random.split(key, horizon))
+        return jax.lax.scan(one, start, xs)[1]
+
+    states, out = jax.jit(jax.vmap(replay, (0, 1, 1, 0), 1))(
+        start, recorded, actions, jax.random.split(jax.random.PRNGKey(2), n)
+    )
+    # the collector lets robots go on past the fall limit, where a dream counts a fall
+    whole = np.asarray((wm.same_episode(recorded)[-1] > 0) & (out.fell.sum(axis=0) == 0))
+    changes = int((jp.abs(jp.diff(recorded.order[:, :, :3], axis=0)).sum(-1) > 0).sum())
+    assert whole.sum() > n // 2 and changes > n, (whole.sum(), changes)
+    state_gap = np.abs(np.asarray(states - recorded.state[1:]))[:, whole].max()
+    reward_gap = np.abs(np.asarray(out.reward - reward[:-1]))[:, whole].mean() / env.dt
+    assert state_gap < 0.02 and reward_gap < 0.1, (state_gap, reward_gap)
+    print(
+        f"corrected dream check ok: an untrained model repeats {horizon} simulated periods with "
+        f"{changes} command changes, state gap {state_gap:.1e}, reward gap {reward_gap:.3f} per s"
+    )
+
+
 def main():
     check_state_matches_mujoco()
     check_applied_targets()
@@ -262,6 +318,7 @@ def main():
         return
     check_recorded_targets_make_the_torque()
     check_dream_matches_env()
+    check_corrected_dream_repeats_simulation()
     print("\nall world-model checks passed")
 
 

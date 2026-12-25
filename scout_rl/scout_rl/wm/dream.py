@@ -4,11 +4,16 @@ Everything LocoEnv.step does around the physics is done here by the same code (c
 delay line, IMU and compass models, reward terms); only Sim.step is replaced by the world
 model. A policy can therefore be improved by differentiating its imagined reward.
 
+A dream follows a recording of what its robot did in the simulator from the same start: it
+gets the same commands and pushes, and the model's errors along the recording are added back
+(`model.corrections`). Under the recorded actions it therefore repeats the recording, and
+under others the model only has to predict the difference.
+
 A step has two halves with the physics between them, so that test_wm can put the
 simulator's own next state in the middle and compare the rest with LocoEnv:
 
     goals, plan = before(dream, action, rng)
-    physics:      next state = model.predict(params, state, goals, domain)
+    physics:      next state = model.predict(params, state, goals, domain) + correction
     dream, out  = after(dream, plan, next state, rng)
 
 All functions are for one robot; vmap them for a batch.
@@ -19,7 +24,6 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jp
 
-from scout_rl.loco import heading as heading_fn
 from scout_rl.loco.config import LocoConfig
 from scout_rl.loco.env import LocoEnv, LocoState
 from scout_rl.sim import domain as dom_fn
@@ -59,11 +63,10 @@ class Outcome(NamedTuple):
 class DreamEnv:
     def __init__(self, env: LocoEnv, cfg: LocoConfig):
         """env: the env the dreams start from; cfg: the config to train for, which sets
-        the pushes and fall limits (the collector's env has neither)."""
+        the fall limits (the collector's env has looser ones)."""
         self.env = env
         self.cfg = cfg
         self.dt = env.dt
-        self.push_prob = self.dt / cfg.sim.domain.push_interval_s
 
     def start(self, state: LocoState) -> Dream:
         """Continue from where a simulated robot is."""
@@ -84,20 +87,22 @@ class DreamEnv:
             est=state.obs["est"],
         )
 
-    def new_command(self, dream: Dream, rng: jax.Array) -> Dream:
-        cmd, mode, offset, _ = self.env.sample_command(rng)
-        heading = heading_fn.wrap(dream.info["yaw_meas"] + offset)
-        return dream._replace(info={**dream.info, "cmd": cmd, "mode": mode, "heading": heading})
+    def follow(self, dream: Dream, recorded: wm.Steps, valid: jax.Array) -> Dream:
+        """Start of a period: the push and any new command the recorded robot got.
 
-    def push(self, dream: Dream, rng: jax.Array) -> Dream:
-        """Random horizontal kick, as often and as hard as in policy training."""
-        k_do, k_dir = jax.random.split(rng)
-        v = self.cfg.sim.domain.push_vel_range
-        kick = jp.append(jax.random.uniform(k_dir, (2,), minval=-v, maxval=v), 0.0)
-        gravity = dream.state[ws.GRAVITY]
-        kick = kick - jp.dot(kick, gravity) * gravity
-        kick *= jax.random.bernoulli(k_do, self.push_prob)
-        return dream._replace(state=wm.push(dream.state, kick))
+        valid: False once the recorded episode has ended (what follows is another robot's).
+        """
+        cmd, mode, heading = recorded.order[:3], recorded.order[3], recorded.order[4]
+        info = dream.info
+        # between changes the heading target belongs to the dream: it moves with its own yaw
+        new = valid & (jp.any(cmd != info["cmd"]) | (mode != info["mode"]))
+        info = {
+            **info,
+            "cmd": jp.where(new, cmd, info["cmd"]),
+            "mode": jp.where(new, mode.astype(info["mode"].dtype), info["mode"]),
+            "heading": jp.where(new, heading, info["heading"]),
+        }
+        return dream._replace(info=info, state=wm.push(dream.state, valid * recorded.kick))
 
     def before(self, dream: Dream, action: jax.Array, rng: jax.Array):
         """Robot side of a period -> (goals (3, 12) for the model, plan for `after`)."""
@@ -172,16 +177,30 @@ class DreamEnv:
         )
         return dream, Outcome(self.env.total_reward(terms), fell, terms)
 
-    def step(self, params: dict, dream: Dream, action: jax.Array, rng: jax.Array):
-        """One imagined period -> (Dream, Outcome)."""
-        k_push, k_before, k_after = jax.random.split(rng, 3)
-        dream = self.push(dream, k_push)
+    def step(
+        self,
+        params: dict,
+        dream: Dream,
+        action: jax.Array,
+        recorded: wm.Steps,
+        fix: wm.Correction,
+        valid: jax.Array,
+        rng: jax.Array,
+    ):
+        """One imagined period -> (Dream, Outcome). recorded, fix, valid: the same period of
+        the recording, its model error, and whether its episode was still running."""
+        k_before, k_after = jax.random.split(rng)
+        dream = self.follow(dream, recorded, valid)
         goals, plan = self.before(dream, action, k_before)
         out = wm.predict(
             params, dream.state, goals, ws.domain_vector(dream.domain), self.env.ctrl.geo
         )
-        contact = jax.nn.sigmoid(out.contact_logits)
-        return self.after(dream, plan, out.state, contact, jp.exp(out.log_joint_acc), k_after)
+        nxt = out.state + fix.state
+        gravity = nxt[ws.GRAVITY]
+        nxt = nxt.at[ws.GRAVITY].set(gravity / jp.linalg.norm(gravity))
+        contact = jp.clip(jax.nn.sigmoid(out.contact_logits) + fix.contact, 0.0, 1.0)
+        joint_acc = jp.exp(out.log_joint_acc + fix.log_joint_acc)
+        return self.after(dream, plan, nxt, contact, joint_acc, k_after)
 
     def _imu(self, dream: Dream, nxt: jax.Array):
         """The sensor's delay and lag work at the physics rate: feed them the straight line

@@ -9,9 +9,10 @@ then only supplies the gait settings and the observation normalizer.
 Each iteration
   1. runs the current policy in the simulator for a few periods and stores them,
   2. updates the world model on the stored periods,
-  3. imagines HORIZON periods from recent simulator states and follows the gradient of the
-     imagined reward into the policy (no critic: the reward is dense and the horizon is
-     about two strides past the servo delay).
+  3. imagines `horizon` periods from recent simulator states, along what those robots went
+     through next (wm/dream.py), and follows the gradient of the imagined reward into the
+     policy. There is no critic: the reward is dense and the horizon is over a stride
+     longer than the servo delay.
 Half of the simulated robots run the bare policy under the pushes of policy training; their
 reward is the honest score that is logged. The others get action noise and hard pushes, so
 that the model also knows what lies next to the policy's own path.
@@ -63,6 +64,7 @@ class TrainConfig:
     env_steps: int = 8  # periods simulated per iteration
     buffer_steps: int = 600  # periods kept per env for the model
     action_noise: float = 0.6  # std of the noisiest env
+    command_s: tuple = (1.0, 5.0)  # s between commands; changes need more practice than cruising
 
     # world model
     warmup_updates: int = 3000  # on the first full buffer, before the policy moves
@@ -77,7 +79,6 @@ class TrainConfig:
     policy_updates: int = 4  # per iteration
     dreams: int = 1024  # per update
     start_snapshots: int = 16  # iterations whose robots dreams start from
-    new_command_prob: float = 0.5  # dreams that begin with a command change
     dream_noise: float = 0.1  # action std while imagining
     gamma: float = 0.99
     policy_lr: float = 1e-4
@@ -102,7 +103,9 @@ class TrainState(NamedTuple):
 class Trainer:
     def __init__(self, cfg: LocoConfig, tc: TrainConfig, params: dict, norm: dict):
         self.cfg, self.tc = cfg, tc
-        self.env = collect.make_env(cfg, tc.n_envs)
+        self.env = collect.make_env(
+            replace(cfg, cmd=replace(cfg.cmd, resample_s=tc.command_s)), tc.n_envs
+        )
         self.dreams = DreamEnv(self.env, cfg)
         self.norm = norm
         self.bound = PPOConfig()
@@ -124,9 +127,11 @@ class Trainer:
         self.push_prob = (self.env.dt / interval)[:, None]
         self.push_speed = jp.where(self.honest, dom.push_vel_range, rough.push_speed)[:, None]
         self.initial_policy = {k: params[k] for k in ("actor", "est")}
+        # the ones before only fill the buffer
+        self.first_iteration = tc.buffer_steps // tc.env_steps
 
-    def simulate(self, policy: dict, env_state: LocoState, rng: jax.Array, steps: int):
-        """-> (env state, Steps (steps, n, ...), honest score)."""
+    def simulate(self, policy: dict, env_state: LocoState, rng: jax.Array):
+        """`env_steps` periods -> (env state, Steps (env_steps, n, ...), honest score)."""
         n = self.tc.n_envs
 
         def one(state, key):
@@ -138,22 +143,27 @@ class Trainer:
             state, record = collect.period(self.env, state, action, kick)
             return state, (record, state.reward, state.done)
 
-        env_state, (data, reward, done) = jax.lax.scan(one, env_state, jax.random.split(rng, steps))
+        keys = jax.random.split(rng, self.tc.env_steps)
+        env_state, (data, reward, done) = jax.lax.scan(one, env_state, keys)
         score = {
             "sim/reward": jp.mean(reward, where=self.honest) / self.env.dt,
             "sim/falls_per_min": jp.mean(done, where=self.honest) * 60.0 / self.env.dt,
         }
         return env_state, data, score
 
-    @partial(jax.jit, static_argnums=0)
-    def begin(self, rng: jax.Array):
-        """Robots spread over their episodes, and a first full buffer."""
-        k_reset, k_age, k_run = jax.random.split(rng, 3)
-        n = self.tc.n_envs
-        state = jax.vmap(self.env.reset)(jax.random.split(k_reset, n))
-        age = jax.random.randint(k_age, (n,), 0, self.cfg.episode_steps, jp.int32)
-        state = state._replace(info={**state.info, "step": age})
-        return self.simulate(self.initial_policy, state, k_run, self.tc.buffer_steps)
+    def record(self, policy, env_state, data, starts, it: jax.Array, rng: jax.Array):
+        """Simulate and store: `starts` gets the robots before, `data` what happened next.
+        Iteration `it` owns slot it % start_snapshots of the one and the periods from
+        it * env_steps (mod buffer_steps) of the other."""
+        now = jax.vmap(self.dreams.start)(env_state)
+        slot = it % self.tc.start_snapshots
+        starts = jax.tree_util.tree_map(lambda ring, x: ring.at[slot].set(x), starts, now)
+        env_state, new, score = self.simulate(policy, env_state, rng)
+        at = (it * self.tc.env_steps) % self.tc.buffer_steps
+        data = jax.tree_util.tree_map(
+            lambda ring, x: jax.lax.dynamic_update_slice_in_dim(ring, x, at, axis=0), data, new
+        )
+        return env_state, data, starts, score
 
     @partial(jax.jit, static_argnums=(0, 4))
     def update_model(self, model, opt_state, data, warmup: bool, oldest, keys):
@@ -172,22 +182,31 @@ class Trainer:
         (model, opt_state), parts = jax.lax.scan(one, (model, opt_state), keys)
         return model, opt_state, {f"model/{k}": jp.mean(v) for k, v in parts.items()}
 
-    def imagined_return(self, policy: dict, model: dict, dream: Dream, rng: jax.Array):
-        """Discounted reward per second of one dream -> (value, metrics)."""
+    def imagined_return(
+        self, policy: dict, model: dict, dream: Dream, recorded: wm.Steps, rng: jax.Array
+    ):
+        """Discounted reward per second of one dream along its recording (horizon + 1, ...)
+        -> (value, metrics)."""
         tc = self.tc
+        fix = wm.corrections(model, recorded, self.env.ctrl.geo)
+        valid = jp.append(1.0, wm.same_episode(recorded)[:-1]) > 0
+        recorded = jax.tree_util.tree_map(lambda x: x[:-1], recorded)
 
-        def one(carry, key):
+        def one(carry, x):
             dream, alive = carry
+            period, fix, valid, key = x
             k_act, k_step = jax.random.split(key)
             mean, _ = nets.actor_forward(policy, self.norm, dream.info["hist"].reshape(-1))
             action = mean + tc.dream_noise * jax.random.normal(k_act, mean.shape)
-            dream, out = self.dreams.step(model, dream, action, k_step)
+            dream, out = self.dreams.step(model, dream, action, period, fix, valid, k_step)
             over = jp.maximum(jp.abs(mean) - self.bound.bound_soft, 0.0)
             reward = alive * out.reward
             return (dream, alive * (1.0 - out.fell)), (reward, jp.sum(jp.square(over)))
 
         keys = jax.random.split(rng, tc.horizon)
-        (_, alive), (reward, bound) = jax.lax.scan(one, (dream, jp.ones(())), keys)
+        (_, alive), (reward, bound) = jax.lax.scan(
+            one, (dream, jp.ones(())), (recorded, fix, valid, keys)
+        )
         weight = tc.gamma ** jp.arange(tc.horizon)
         value = jp.sum(weight * reward) / (jp.sum(weight) * self.env.dt)
         return value, {
@@ -196,18 +215,10 @@ class Trainer:
             "policy/bound": jp.mean(bound),
         }
 
-    def policy_loss(self, policy: dict, model: dict, batch: Dream, rng: jax.Array):
+    def policy_loss(self, policy: dict, model: dict, batch: Dream, recorded: wm.Steps, rng):
         n = len(batch.yaw)
-        k_new, k_cmd, k_run = jax.random.split(rng, 3)
-        changed = jax.vmap(self.dreams.new_command)(batch, jax.random.split(k_cmd, n))
-        new = jax.random.bernoulli(k_new, self.tc.new_command_prob, (n,))
-        info = {
-            k: jax.vmap(jp.where)(new, changed.info[k], v) if k in ("cmd", "mode", "heading") else v
-            for k, v in batch.info.items()
-        }
-        dreams = batch._replace(info=info)
-        run = jax.vmap(self.imagined_return, (None, None, 0, 0))
-        value, metrics = run(policy, model, dreams, jax.random.split(k_run, n))
+        run = jax.vmap(self.imagined_return, (None, None, 0, 1, 0))
+        value, metrics = run(policy, model, batch, recorded, jax.random.split(rng, n))
         metrics = jax.tree_util.tree_map(jp.mean, metrics)
         # the estimator learns from simulated states only
         _, est = nets.actor_forward(policy, self.norm, batch.info["hist"].reshape(n, -1))
@@ -215,11 +226,28 @@ class Trainer:
         loss = -jp.mean(value) + self.bound.bound_coef * metrics["policy/bound"] + est_loss
         return loss, {**metrics, "policy/est_loss": est_loss}
 
-    def update_policy(self, policy, opt_state, model, starts, rng):
+    def sample_starts(self, data: wm.Steps, starts: Dream, it: jax.Array, rng: jax.Array):
+        """`dreams` random robots from recent iterations, and the horizon + 1 periods recorded
+        from there -> (Dream (dreams, ...), Steps (horizon + 1, dreams, ...))."""
+        tc = self.tc
+        k_age, k_env = jax.random.split(rng)
+        # iterations ago; the newest ones do not have a whole horizon on record yet
+        first = -(-(tc.horizon + 1) // tc.env_steps) - 1
+        age = jax.random.randint(k_age, (tc.dreams,), first, tc.start_snapshots)
+        env = jax.random.randint(k_env, (tc.dreams,), 0, tc.n_envs)
+        slot = (it - age) % tc.start_snapshots
+        t = (it - age) * tc.env_steps + jp.arange(tc.horizon + 1)[:, None]
+        return (
+            jax.tree_util.tree_map(lambda x: x[slot, env], starts),
+            jax.tree_util.tree_map(lambda x: x[t % tc.buffer_steps, env], data),
+        )
+
+    def update_policy(self, policy, opt_state, model, data, starts, it, rng):
         k_pick, k_loss = jax.random.split(rng)
-        pick = jax.random.randint(k_pick, (self.tc.dreams,), 0, starts.yaw.size)
-        batch = jax.tree_util.tree_map(lambda x: x.reshape(-1, *x.shape[2:])[pick], starts)
-        grad, metrics = jax.grad(self.policy_loss, has_aux=True)(policy, model, batch, k_loss)
+        batch, recorded = self.sample_starts(data, starts, it, k_pick)
+        grad, metrics = jax.grad(self.policy_loss, has_aux=True)(
+            policy, model, batch, recorded, k_loss
+        )
         policy, opt_state = dict(policy), dict(opt_state)
         for k, opt in self.policy_opt.items():
             step, opt_state[k] = opt.update(grad[k], opt_state[k])
@@ -231,23 +259,15 @@ class Trainer:
     def iteration(self, ts: TrainState, it: jax.Array):
         tc = self.tc
         rng, k_sim, k_model, k_policy = jax.random.split(ts.rng, 4)
-
-        slot = it % tc.start_snapshots
-        now = jax.vmap(self.dreams.start)(ts.env)
-        starts = jax.tree_util.tree_map(lambda ring, x: ring.at[slot].set(x), ts.starts, now)
-        env, new, metrics = self.simulate(ts.policy, ts.env, k_sim, tc.env_steps)
-        at = (it * tc.env_steps) % tc.buffer_steps
-        data = jax.tree_util.tree_map(
-            lambda ring, x: jax.lax.dynamic_update_slice_in_dim(ring, x, at, axis=0), ts.data, new
-        )
-        oldest = (at + tc.env_steps) % tc.buffer_steps
+        env, data, starts, metrics = self.record(ts.policy, ts.env, ts.data, ts.starts, it, k_sim)
+        oldest = ((it + 1) * tc.env_steps) % tc.buffer_steps
         model, model_opt, m = self.update_model(
             ts.model, ts.model_opt, data, False, oldest, jax.random.split(k_model, tc.model_updates)
         )
         metrics |= m
 
         def one(carry, key):
-            policy, opt_state, m = self.update_policy(*carry, model, starts, key)
+            policy, opt_state, m = self.update_policy(*carry, model, data, starts, it, key)
             return (policy, opt_state), m
 
         (policy, policy_opt), m = jax.lax.scan(
@@ -256,11 +276,37 @@ class Trainer:
         metrics |= jax.tree_util.tree_map(jp.mean, m)
         return TrainState(policy, policy_opt, model, model_opt, env, data, starts, rng), metrics
 
+    def fill(self, rng: jax.Array):
+        """Robots spread over their episodes, then one buffer of the initial policy
+        -> (env state, data, starts, honest score)."""
+        tc, n = self.tc, self.tc.n_envs
+        k_reset, k_age, k_run = jax.random.split(rng, 3)
+        env = jax.jit(jax.vmap(self.env.reset))(jax.random.split(k_reset, n))
+        age = jax.random.randint(k_age, (n,), 0, self.cfg.episode_steps, jp.int32)
+        env = env._replace(info={**env.info, "step": age})
+
+        _, steps, _ = jax.eval_shape(self.simulate, self.initial_policy, env, k_run)
+        data = jax.tree_util.tree_map(
+            lambda x: jp.zeros((tc.buffer_steps, *x.shape[1:]), x.dtype), steps
+        )
+        starts = jax.tree_util.tree_map(
+            lambda x: jp.zeros((tc.start_snapshots, *x.shape), x.dtype),
+            jax.eval_shape(jax.vmap(self.dreams.start), env),
+        )
+        record = jax.jit(self.record, donate_argnums=(1, 2, 3))
+        scores = []
+        for it, key in enumerate(jax.random.split(k_run, self.first_iteration)):
+            env, data, starts, score = record(
+                self.initial_policy, env, data, starts, jp.asarray(it), key
+            )
+            scores.append(score)
+        return env, data, starts, jax.tree_util.tree_map(lambda *v: sum(v) / len(v), *scores)
+
     def setup(self) -> TrainState:
         """Fill the buffer with the initial policy and fit the model to it."""
         tc = self.tc
-        rng, k_begin, k_init, k_fit = jax.random.split(jax.random.PRNGKey(tc.seed), 4)
-        env, data, score = self.begin(k_begin)
+        rng, k_fill, k_init, k_fit = jax.random.split(jax.random.PRNGKey(tc.seed), 4)
+        env, data, starts, score = self.fill(k_fill)
         print(f"initial policy: {_line(score)}", flush=True)
         model = wm.init(k_init, self.model_cfg, data, self.env.ctrl.geo)
         opt_state = self.warmup_opt.init(model["net"])
@@ -269,10 +315,6 @@ class Trainer:
                 model, opt_state, data, True, jp.zeros((), jp.int32), keys
             )
             print(f"model warm-up: {_line(m)}", flush=True)
-        now = jax.vmap(self.dreams.start)(env)
-        starts = jax.tree_util.tree_map(
-            lambda x: jp.repeat(x[None], tc.start_snapshots, axis=0), now
-        )
         policy = jax.tree_util.tree_map(jp.array, self.initial_policy)
         policy_opt = {k: opt.init(policy[k]) for k, opt in self.policy_opt.items()}
         model_opt = self.model_opt.init(model["net"])
@@ -286,6 +328,8 @@ def _line(metrics: dict) -> str:
 def train(cfg: LocoConfig, tc: TrainConfig) -> None:
     if tc.buffer_steps % tc.env_steps:
         raise ValueError("buffer_steps must be a multiple of env_steps")
+    if not tc.horizon < tc.start_snapshots * tc.env_steps <= tc.buffer_steps:
+        raise ValueError("the snapshots must reach back over a horizon, and the buffer over them")
     params, norm, _ = nets.load(tc.init)
     if tc.fresh:
         sizes = [params[k][0]["w"].shape[0] for k in ("est", "critic")]  # observation sizes
@@ -309,7 +353,7 @@ def train(cfg: LocoConfig, tc: TrainConfig) -> None:
     totals, last = {}, time.time()
     with open(os.path.join(logdir, "metrics.jsonl"), "w") as log:
         for it in range(tc.iterations):
-            ts, m = trainer.iteration(ts, jp.asarray(it))
+            ts, m = trainer.iteration(ts, jp.asarray(trainer.first_iteration + it))
             totals = {k: totals.get(k, 0.0) + v for k, v in m.items()}
             steps = (tc.buffer_steps + (it + 1) * tc.env_steps) * tc.n_envs
             if (it + 1) % tc.log_every == 0:

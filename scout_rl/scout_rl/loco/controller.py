@@ -180,7 +180,7 @@ class Controller:
         def one(phi, f_k, h_k, cmd_k, res_k):
             d = gait_fn.stride_vectors(cmd_k, self.r_xy, g.duty / f_k)
             phases = gait_fn.leg_phases(phi, self.offsets)
-            off = gait_fn.foot_offsets(phases, d, h_k, g.duty, g.gentle_swing)
+            off = gait_fn.foot_offsets(phases, d, h_k, g.duty, g.gentle_swing, g.soft_landing)
             return kin.legs_ik(self.feet0 + off + res_k, self.geo)
 
         q = jax.vmap(one)(phis, f, h, cmds, res)

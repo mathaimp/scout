@@ -36,6 +36,9 @@ class GaitConfig:
     # swing curves of lower degree: less joint acceleration for the same step, but it jumps
     # at lift-off and touch-down
     gentle_swing: bool = False
+    # step up early and come down slowly: at speed, most of the wobble that is left is the
+    # shock of the feet landing
+    soft_landing: bool = False
     dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
     # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays
     # 3.5 cm: a taller nominal step makes the bare generator sway, bounce and slip

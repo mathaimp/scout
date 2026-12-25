@@ -87,7 +87,15 @@ def leg_ik(foot, p1, a, b):
     la, psa = jp.hypot(a[0], a[2]), jp.arctan2(a[0], a[2])
     lb, psb = jp.hypot(b[0], b[2]), jp.arctan2(b[0], b[2])
     d = (px**2 + pz**2 - la**2 - lb**2) / (2.0 * la * lb)
-    gamma = -jp.arccos(jp.clip(d, -1.0, 1.0))  # knee-backward branch
+    # knee-backward branch. Out of reach (|d| >= 1) the knee is straight or fully folded;
+    # arccos never sees those values because its slope there is infinite, which would
+    # turn the gradient into NaN
+    reachable = jp.abs(d) < 1.0
+    gamma = -jp.where(
+        reachable,
+        jp.arccos(jp.where(reachable, d, 0.0)),
+        jp.where(d > 0.0, 0.0, jp.pi),
+    )
     q2 = gamma - (psb - psa)
 
     # 3. upper: P = Ry(q1) [a + Ry(q2) b]

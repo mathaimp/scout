@@ -48,6 +48,26 @@ def check_kinematics_exact():
     print(f"kinematics check ok: FK err {fk_err:.1e} m, IK->FK err {ik_err:.1e} m")
 
 
+def check_ik_gradient():
+    # against finite differences where the foot is in reach; finite where it is not
+    m = mujoco.MjModel.from_xml_path(C.SCENE_XML)
+    geo = kin.geometry_from_model(m)
+    feet = kin.legs_fk(jp.array(m.key_qpos[0, 7:]), geo)
+
+    def height(dz):  # some scalar of the joint angles, as a function of the leg extension
+        return jp.sum(jp.sin(kin.legs_ik(feet + jp.array([0.01, 0.0, 1.0]) * dz, geo)))
+
+    eps = 1e-3
+    for dz in (-0.03, 0.0, 0.03):
+        fd = (height(dz + eps) - height(dz - eps)) / (2 * eps)
+        ad = jax.grad(height)(dz)
+        assert abs(ad - fd) < 0.02 * max(abs(fd), 1.0), (dz, ad, fd)
+    for dz in (-0.5, 0.149):  # far below the workspace; foot at the hip
+        q = kin.legs_ik(feet + jp.array([0.0, 0.0, dz]), geo)
+        assert jp.isfinite(q).all() and jp.isfinite(jax.grad(height)(dz)), dz
+    print("IK gradient check ok: matches finite differences, finite out of reach")
+
+
 def check_gait_continuity():
     # one leg over a full cycle at fine resolution: position and velocity
     # continuous everywhere (incl. lift-off / touch-down), apex = h
@@ -742,6 +762,7 @@ def check_runtime_parity():
 
 def main():
     check_kinematics_exact()
+    check_ik_gradient()
     check_gait_continuity()
     check_stance_velocity()
     check_heading_hold()

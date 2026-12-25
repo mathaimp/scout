@@ -84,6 +84,9 @@ class TrainConfig:
     gamma: float = 0.99
     policy_lr: float = 1e-4
     est_lr: float = 3e-4
+    # both rates fall to this share of themselves along a cosine: at a constant rate the
+    # policy keeps jittering around the best one
+    lr_end: float = 1.0
     max_grad_norm: float = 1.0
 
     log_every: int = 10
@@ -124,8 +127,14 @@ class Trainer:
         def adam(lr):
             return optax.chain(optax.clip_by_global_norm(tc.max_grad_norm), optax.adam(lr))
 
+        def falling(lr):
+            return optax.cosine_decay_schedule(lr, tc.iterations * tc.policy_updates, tc.lr_end)
+
         # separate clipping: the estimator's gradient must not shrink the actor's
-        self.policy_opt = {"actor": adam(tc.policy_lr), "est": adam(tc.est_lr)}
+        self.policy_opt = {
+            "actor": adam(falling(tc.policy_lr)),
+            "est": adam(falling(tc.est_lr)),
+        }
         self.model_opt = adam(tc.model_lr)
         self.warmup_opt = adam(tc.warmup_lr)
 
@@ -435,7 +444,8 @@ def main():
     )
     p.add_argument("--fresh", action="store_true", help="start from untrained networks")
     p.add_argument("--force", action="store_true", help="reuse an existing run name")
-    for field, kind in (("seed", int), ("iterations", int), ("horizon", int), ("policy_lr", float)):
+    fields = {"seed": int, "iterations": int, "horizon": int, "policy_lr": float, "lr_end": float}
+    for field, kind in fields.items():
         p.add_argument(
             f"--{field.replace('_', '-')}", type=kind, default=getattr(TrainConfig, field)
         )
@@ -448,10 +458,7 @@ def main():
         name=name,
         init=args.init,
         fresh=args.fresh,
-        seed=args.seed,
-        iterations=args.iterations,
-        horizon=args.horizon,
-        policy_lr=args.policy_lr,
+        **{field: getattr(args, field) for field in fields},
     )
     train(apply_settings(gait_from_ckpt(LocoConfig(), args.init), args.set), tc)
 

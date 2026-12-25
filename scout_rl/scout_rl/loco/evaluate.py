@@ -77,12 +77,28 @@ def _yaw(q):
     )
 
 
+def config_for(ckpt, cfg, act_wz_weight=None):
+    """`cfg` with the checkpoint's own gait and controller. The simulated robot, the range
+    of commands and what counts as a fall belong to the evaluation, not to the policy."""
+    from scout_rl.loco.config import gait_from_ckpt
+
+    out = gait_from_ckpt(cfg, ckpt, act_wz_weight)
+    fixed = [(cfg, out, k) for k in ("sim", "episode_s", "max_tilt", "min_height")]
+    fixed += [(cfg.cmd, out.cmd, k) for k in ("vx_range", "vy_range", "wz_range")]
+    for before, after, key in fixed:
+        assert getattr(before, key) == getattr(after, key), f"{ckpt} changes {key}"
+    return out
+
+
 def rollout(
     env, policy, cmd_at, hold, seconds=10.0, window_s=3.0, override=None, seed=0, level=None
 ):
     """Batched closed-loop rollout on a LocoEnv; per-env metric arrays.
 
-    policy: actor-obs -> action, or None for the bare generator (zero action)
+    policy: actor-obs -> action, or None for the bare generator (zero action). A
+      policy that carries state has `init_carry(n)` and is called as
+      policy(obs, carry, ended) -> (action, carry), `ended` marking the envs whose
+      episode was just reset
     cmd_at(t) -> (n, 3) command at control step t (constant or scheduled)
     hold: (n,) bool — heading hold, latched on the compass at t=0
     override(state) -> state, applied after reset and every step (e.g. to
@@ -90,7 +106,8 @@ def rollout(
     level: (n,) terrain level per env (terrain env only): spawn on that row,
       moving commands facing along it towards the map centre
     Metrics are averaged over t >= window_s on envs that have not fallen
-    (or stopped at the map edge).
+    (or stopped at the map edge). yaw_err is the final heading against the integral of
+    the raw command, from the start of the episode.
     """
     n = len(hold)
     hold = jp.asarray(hold)
@@ -103,6 +120,8 @@ def rollout(
             jax.jit(jax.vmap(lambda k, lvl, y: env.reset(k, level=lvl, yaw=y))),
         )
     reset, step, priv, reset_at = fns
+    stateful = hasattr(policy, "init_carry")
+    carry = policy.init_carry(n) if stateful else None
     act = (lambda o: jp.zeros((n, env.action_size))) if policy is None else policy
     override = override or (lambda st: st)
 
@@ -148,30 +167,47 @@ def rollout(
     fallen = jp.zeros(n, bool)
     edge = jp.zeros(n, bool)
     t_fall = jp.full(n, jp.nan)
-    keys = (
-        "vx",
-        "vy",
-        "wz",
-        "qacc",
-        "rp",
-        "vz",
-        "slip",
-        "err_lin",
-        "err_wz",
-        "err_raw_lin",
-        "err_raw_wz",
-        "h",
-        "c0",
-        "c1",
-        "c2",
-        "c3",
-        "sat",
-        "cnt",
-    )
-    acc = {k: jp.zeros(n) for k in keys}
+
+    @jax.jit
+    def sample(st, p, alive):
+        """Per-env metrics of one period, zero for envs that are out."""
+        v, w = p["base_linvel"], p["base_angvel"]
+        contact = p["foot_contact"]
+        slip = jp.sum(contact * jp.linalg.norm(p["foot_vel"][..., :2], axis=-1), -1) / jp.maximum(
+            jp.sum(contact, -1), 1.0
+        )
+        cmd_s = st.info["cmd_s"]  # the (ramped) command the env actually applied
+        raw = st.info["cmd"]  # the stick command before ramping (responsiveness)
+        values = {
+            "vx": v[:, 0],
+            "vy": v[:, 1],
+            "wz": w[:, 2],
+            "qacc": jp.mean(st.sim.qacc_sq, -1),
+            "rp": jp.sum(jp.square(w[:, :2]), -1),
+            "vz": jp.square(v[:, 2]),
+            "slip": slip,
+            "err_lin": jp.sum(jp.square(v[:, :2] - cmd_s[:, :2]), -1),
+            "err_wz": jp.square(w[:, 2] - cmd_s[:, 2]),
+            "err_raw_lin": jp.sum(jp.square(v[:, :2] - raw[:, :2]), -1),
+            "err_raw_wz": jp.square(w[:, 2] - raw[:, 2]),
+            "h": p["base_height"],
+            **{f"c{i}": contact[:, i] for i in range(4)},
+            "sat": jp.mean(jp.abs(p["torque"]) >= 0.99 * stall(p["domain"]), -1),
+            "cnt": jp.ones(n),
+        }
+        return {k: jp.where(alive, x, 0.0) for k, x in values.items()}
+
+    add = jax.jit(lambda total, x: jax.tree_util.tree_map(jp.add, total, x))
+    acc = None
+    turned = np.zeros(n)  # rad, integral of the commanded yaw rate
     for t in range(steps - 1):  # stop before the episode's time-out reset
         prev = st
-        st = pin(step(st, act(st.obs["actor"])), t + 1, False)
+        if stateful:
+            action, carry = policy(st.obs["actor"], carry, st.done | st.truncation)
+        else:
+            action = act(st.obs["actor"])
+        turned += np.asarray(cmd_at(t))[:, 2] * dt
+        st = pin(step(st, action), t + 1, False)
         new_fall = st.done & ~fallen & ~edge
         t_fall = jp.where(new_fall, (t + 1) * dt, t_fall)
         fallen = fallen | new_fall
@@ -179,36 +215,8 @@ def rollout(
         # last position before the episode ended (an auto-reset teleports)
         xy = jp.where((fallen | edge)[:, None], xy, prev.sim.data.qpos[:, :2])
         if t >= w0:
-            p = priv(st.sim)
-            ok = (~(fallen | edge)).astype(jp.float32)
-            v, w = p["base_linvel"], p["base_angvel"]
-            contact = p["foot_contact"]
-            slip = jp.sum(
-                contact * jp.linalg.norm(p["foot_vel"][..., :2], axis=-1), -1
-            ) / jp.maximum(jp.sum(contact, -1), 1.0)
-            cmd_s = st.info["cmd_s"]  # the (ramped) command the env actually applied
-            raw = st.info["cmd"]  # the stick command before ramping (responsiveness)
-            for k, val in (
-                ("vx", v[:, 0]),
-                ("vy", v[:, 1]),
-                ("wz", w[:, 2]),
-                ("qacc", jp.mean(st.sim.qacc_sq, -1)),
-                ("rp", jp.sum(jp.square(w[:, :2]), -1)),
-                ("vz", jp.square(v[:, 2])),
-                ("slip", slip),
-                ("err_lin", jp.sum(jp.square(v[:, :2] - cmd_s[:, :2]), -1)),
-                ("err_wz", jp.square(w[:, 2] - cmd_s[:, 2])),
-                ("err_raw_lin", jp.sum(jp.square(v[:, :2] - raw[:, :2]), -1)),
-                ("err_raw_wz", jp.square(w[:, 2] - raw[:, 2])),
-                ("h", p["base_height"]),
-                ("c0", contact[:, 0]),
-                ("c1", contact[:, 1]),
-                ("c2", contact[:, 2]),
-                ("c3", contact[:, 3]),
-                ("sat", jp.mean(jp.abs(p["torque"]) >= 0.99 * stall(p["domain"]), -1)),
-                ("cnt", jp.ones(n)),
-            ):
-                acc[k] = acc[k] + ok * val
+            now = sample(st, priv(st.sim), ~(fallen | edge))
+            acc = now if acc is None else add(acc, now)
     out = {k: np.asarray(v) / np.maximum(np.asarray(acc["cnt"]), 1) for k, v in acc.items()}
     xy = jp.where((fallen | edge)[:, None], xy, st.sim.data.qpos[:, :2])
     speed = jp.linalg.norm(c_world, axis=-1)
@@ -220,7 +228,10 @@ def rollout(
     out["edge"] = np.asarray(edge)
     out["fallen"] = np.asarray(fallen)
     out["t_fall"] = np.asarray(t_fall)
-    out["yaw"] = np.degrees(np.abs(np.asarray(_yaw(st.sim.data.qpos[:, 3:7]))))
+    yaw = np.asarray(_yaw(st.sim.data.qpos[:, 3:7]))
+    out["yaw"] = np.degrees(np.abs(yaw))
+    off = yaw - np.asarray(yaw0) - turned
+    out["yaw_err"] = np.degrees(np.abs(np.arctan2(np.sin(off), np.cos(off))))
     return out
 
 
@@ -250,6 +261,7 @@ def summarize(m, labels, cmds):
                 vy=v[1],
                 wz=v[2],
                 yaw=m["yaw"][alive].mean() if alive.any() and const and c[2] == 0 else np.nan,
+                yaw_err=g("yaw_err"),
                 err_lin=np.sqrt(g("err_lin")),
                 err_wz=np.sqrt(g("err_wz")),
                 err_raw_lin=np.sqrt(g("err_raw_lin")),
@@ -319,7 +331,7 @@ def print_turn_rows(title, rows, cmds):
     return text
 
 
-def _run_commands(cfg, n_per, policy, commands):
+def run_commands(cfg, n_per, policy, commands, seed=0):
     """n_per envs per (label, command, hold) entry. -> (rows, env)."""
     from scout_rl.loco.env import LocoEnv
 
@@ -327,18 +339,18 @@ def _run_commands(cfg, n_per, policy, commands):
     cmds = np.array([c[1] for c in commands for _ in range(n_per)], np.float32)
     hold = np.array([c[2] for c in commands for _ in range(n_per)])
     env = LocoEnv(cfg, len(labels))
-    return summarize(rollout(env, policy, lambda t: cmds, hold), labels, cmds), env
+    return summarize(rollout(env, policy, lambda t: cmds, hold, seed=seed), labels, cmds), env
 
 
 def eval_loco(cfg, n_per, policy=None, title="loco"):
     """-> (rows, printed table text)."""
-    rows, env = _run_commands(cfg, n_per, policy, COMMANDS)
+    rows, env = run_commands(cfg, n_per, policy, COMMANDS)
     return rows, print_rows(title, rows, env.h_nom)
 
 
 def eval_turn(cfg, n_per, policy=None, title="loco"):
     """Yaw-rate tracking on TURN_COMMANDS. -> (rows, printed table text)."""
-    rows, _ = _run_commands(cfg, n_per, policy, TURN_COMMANDS)
+    rows, _ = run_commands(cfg, n_per, policy, TURN_COMMANDS)
     return rows, print_turn_rows(title, rows, [c[1] for c in TURN_COMMANDS])
 
 
@@ -439,11 +451,9 @@ def main():
     if args.open_loop:
         tables.append(run(cfg, args.per_cmd, None, "generator only (zero action)")[1])
     if args.ckpt:
-        from scout_rl.loco.config import gait_from_ckpt
-
         tables.append(
             run(
-                gait_from_ckpt(cfg, args.ckpt, args.act_wz_weight),
+                config_for(args.ckpt, cfg, args.act_wz_weight),
                 args.per_cmd,
                 load_loco_policy(args.ckpt),
                 f"policy {args.ckpt}",

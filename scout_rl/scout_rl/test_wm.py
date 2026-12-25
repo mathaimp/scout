@@ -312,6 +312,34 @@ def check_corrected_dream_repeats_simulation():
     )
 
 
+def check_miscalibrated_robots():
+    """Only the rough half of the training robots gets larger calibration errors, each up to
+    its own multiple of the range, and again after every new episode."""
+    from dataclasses import replace
+
+    from scout_rl.loco import networks as nets
+    from scout_rl.loco.config import LocoConfig, PPOConfig
+    from scout_rl.loco.controller import ACTION_SIZE, OBS_SIZE
+    from scout_rl.loco.env import EST_SIZE
+    from scout_rl.wm.train import TrainConfig, Trainer
+
+    cfg, n = replace(LocoConfig(), episode_s=0.1), 32  # every episode ends within `simulate`
+    obs_size = OBS_SIZE * cfg.history
+    params = nets.init_params(
+        jax.random.PRNGKey(0), obs_size, 1, ACTION_SIZE, EST_SIZE, PPOConfig()
+    )
+    norm = {"actor": nets.norm_init(obs_size)}
+    trainer = Trainer(cfg, TrainConfig(n_envs=n, offset_scale=3.0), params, norm)
+    state = jax.jit(jax.vmap(trainer.env.reset))(jax.random.split(jax.random.PRNGKey(0), n))
+    state, data, _ = jax.jit(trainer.simulate)(params, state, jax.random.PRNGKey(1))
+    assert data.end.any(axis=0).all()
+    size = jp.abs(state.sim.domain["joint_offset"]).max(axis=1) / cfg.sim.domain.joint_offset_range
+    assert (size <= trainer.offset_scale + 1e-5).all(), size / trainer.offset_scale
+    ordinary, rough = float(size[: n // 2].max()), float(size[n // 2 :].max())
+    assert ordinary <= 1.0 + 1e-5 and rough > 2.0, (ordinary, rough)
+    print(f"calibration errors ok: up to {ordinary:.1f} and, in the rough half, {rough:.1f} ranges")
+
+
 def main():
     check_state_matches_mujoco()
     check_applied_targets()
@@ -323,6 +351,7 @@ def main():
     check_recorded_targets_make_the_torque()
     check_dream_matches_env()
     check_corrected_dream_repeats_simulation()
+    check_miscalibrated_robots()
     print("\nall world-model checks passed")
 
 

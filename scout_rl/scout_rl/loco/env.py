@@ -185,7 +185,13 @@ class LocoEnv:
             level = jax.random.randint(
                 jax.random.fold_in(rng, 7), (), 0, self.cfg.curriculum.init_max_level + 1
             )
-        sim_state = self.sim.reset(k[0], joint_pos=self.q_stand, level=level, yaw=yaw)
+        sim_state = self.sim.reset(
+            k[0],
+            joint_pos=self.q_stand,
+            base_height=self.sim.stand_height + self.cfg.gait.taller,
+            level=level,
+            yaw=yaw,
+        )
         cmd, mode, offset, timer = self.sample_command(k[1])
         yaw_meas = self.sim.measure_yaw(sim_state, k[5])
         # steering starts on the robot's own heading; `heading` then holds the offset that

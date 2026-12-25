@@ -378,6 +378,32 @@ def check_env():
     )
 
 
+def check_taller_stance():
+    """The whole stance moves up: the robot starts at the new height and stays there."""
+    from dataclasses import replace
+
+    from scout_rl.loco.config import LocoConfig
+    from scout_rl.loco.env import LocoEnv
+
+    cfg = LocoConfig()
+    base = replace(cfg, sim=replace(cfg.sim, randomize=False, pushes=False))
+    heights = {}
+    for taller in (0.0, 0.02):
+        env = LocoEnv(replace(base, gait=replace(base.gait, taller=taller)), 1)
+        st = jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(0), 1))
+        info = dict(st.info, cmd=jp.zeros((1, 3)), timer=jp.full_like(st.info["timer"], 10**6))
+        info["mode"] = jp.zeros_like(info["mode"])
+        st = st._replace(info=info)
+        step = jax.jit(jax.vmap(env.step))
+        for _ in range(50):
+            st = step(st, jp.zeros((1, env.action_size)))
+        assert not bool(st.done.any())
+        heights[taller] = float(st.sim.data.qpos[0, 2])
+    # the difference, because the servos let the body sag by the same few mm in both
+    assert abs(heights[0.02] - heights[0.0] - 0.02) < 0.003, heights
+    print(f"taller stance ok: base at {heights[0.0]:.3f} m, {heights[0.02]:.3f} m with +20 mm")
+
+
 def check_terrain_env():
     # terrain in the env: (1) a terrain with zero amplitudes behaves like the
     # plane (spawning, relative heights, contacts at 5 cm resolution), (2) on
@@ -867,6 +893,7 @@ def main():
         print("\nno GPU visible to JAX — skipping env check")
         return
     check_env()
+    check_taller_stance()
     check_terrain_env()
     check_curriculum()
     check_stand_rewards()

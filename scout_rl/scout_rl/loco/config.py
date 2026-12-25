@@ -26,6 +26,9 @@ class GaitConfig:
     df_max: float = 0.5  # Hz, policy frequency authority
     duty: float = 0.6  # stance fraction (walking trot)
     offsets: tuple = (0.0, 0.5, 0.5, 0.0)  # FL FR BL BR phase offsets
+    # m, how much taller than the stand keyframe the robot walks and stands. Straighter
+    # legs swing through a smaller angle, so the round feet roll less over the ground
+    taller: float = 0.0
     h0: float = 0.035  # m, nominal swing apex
     dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
     # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays

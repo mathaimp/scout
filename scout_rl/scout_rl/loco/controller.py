@@ -40,8 +40,9 @@ class Controller:
         self.cfg = cfg
         g = cfg.gait
         self.geo = kin.geometry_from_model(mj_model)
-        self.q_stand = jp.array(mj_model.key_qpos[0, C.QPOS_JOINT_START :])
-        self.feet0 = kin.legs_fk(self.q_stand, self.geo)  # (4, 3) base frame
+        q_key = jp.array(mj_model.key_qpos[0, C.QPOS_JOINT_START :])
+        self.feet0 = kin.legs_fk(q_key, self.geo) - jp.array([0.0, 0.0, g.taller])  # (4, 3) base
+        self.q_stand = q_key if g.taller == 0.0 else kin.legs_ik(self.feet0, self.geo)
         self.r_xy = self.feet0[:, :2]
         self.offsets = jp.array(g.offsets)
         self.res_scale = jp.array(g.res_scale)

@@ -1,7 +1,7 @@
 """Improve a policy by differentiating its reward through the learned world model.
 
     python -m scout_rl.wm.train --name wm_v1 --init checkpoints/<run>/ckpt_N.npz
-        [--seed 0] [--iterations 1500] [--reward feet_slip=-0.3] [--fresh] [--force]
+        [--seed 0] [--iterations 1500] [--set rewards.feet_slip=-0.3] [--fresh] [--force]
 
 --fresh starts from untrained networks instead, i.e. from the bare trot generator; --init
 then only supplies the gait settings and the observation normalizer.
@@ -325,12 +325,32 @@ def _line(metrics: dict) -> str:
     return "  ".join(f"{k.split('/')[-1]} {float(v):.3g}" for k, v in metrics.items())
 
 
-def _reward_weight(text: str) -> tuple[str, float]:
-    """'name=weight' of a LocoConfig reward."""
-    name, _, weight = text.partition("=")
-    if name not in LocoConfig().rewards:
-        raise argparse.ArgumentTypeError(f"no reward {name!r}")
-    return name, float(weight)
+def _setting(text: str) -> tuple[str, str, object]:
+    """'section.name=value' of LocoConfig, the value as JSON -> (section, name, value)."""
+    try:
+        path, value = text.split("=")
+        section, name = path.split(".")
+        if section == "sim":
+            raise ValueError("the simulated robot is not a setting of a run")
+        value = json.loads(value)
+        current = getattr(LocoConfig(), section)
+        old = current[name] if isinstance(current, dict) else getattr(current, name)
+    except (ValueError, AttributeError, KeyError) as e:
+        raise argparse.ArgumentTypeError(f"not a setting of LocoConfig: {text!r}") from e
+    if isinstance(old, tuple):
+        value = tuple(value)
+    return section, name, value
+
+
+def apply_settings(cfg: LocoConfig, settings: list[tuple[str, str, object]]) -> LocoConfig:
+    for section, name, value in settings:
+        current = getattr(cfg, section)
+        if isinstance(current, dict):
+            new = {**current, name: value}
+        else:
+            new = replace(current, **{name: value})
+        cfg = replace(cfg, **{section: new})
+    return cfg
 
 
 def train(cfg: LocoConfig, tc: TrainConfig) -> None:
@@ -391,11 +411,12 @@ def main():
     p.add_argument("--name", required=True, help="run name, _s<seed> is appended")
     p.add_argument("--init", required=True, help="checkpoint to improve")
     p.add_argument(
-        "--reward",
-        type=_reward_weight,
+        "--set",
+        type=_setting,
         action="append",
         default=[],
-        help="name=weight, overrides one reward weight for this run (repeatable)",
+        help="section.name=value of LocoConfig for this run, e.g. rewards.feet_slip=-0.3,\n"
+        "gait.h0=0.03 or steer.enabled=true (repeatable)",
     )
     p.add_argument("--fresh", action="store_true", help="start from untrained networks")
     p.add_argument("--force", action="store_true", help="reuse an existing run name")
@@ -417,8 +438,7 @@ def main():
         horizon=args.horizon,
         policy_lr=args.policy_lr,
     )
-    cfg = gait_from_ckpt(LocoConfig(), args.init)
-    train(replace(cfg, rewards={**cfg.rewards, **dict(args.reward)}), tc)
+    train(apply_settings(gait_from_ckpt(LocoConfig(), args.init), args.set), tc)
 
 
 if __name__ == "__main__":

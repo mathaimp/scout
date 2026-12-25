@@ -208,7 +208,9 @@ python -m scout_rl.test_wm    # world-model branch only
 
 ## Credits and licences
 
-The robot is inspired by OpenQuadruped
-([spot_mini_mini](https://github.com/OpenQuadruped/spot_mini_mini)). The licence of the SpotMicro
-design by KDY0523 (CC BY 3.0) is in `scout_description/stl`. The ROS packages are declared as BSD,
-`livox_gz_sim` as MIT.
+The robot is inspired by OpenQuadruped, and its meshes come from that project
+([spot_mini_mini](https://github.com/OpenQuadruped/spot_mini_mini), MIT, copyright 2020 Maurice
+Rahme). The licence is kept beside the meshes, and the notice for the SpotMicro design by KDY0523
+(CC BY 3.0) is in `scout_description/stl`.
+
+The ROS packages are declared as BSD, `livox_gz_sim` as MIT.

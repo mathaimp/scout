@@ -363,6 +363,8 @@ class LocoEnv:
         moving = command_speed(cmd_s, cfg.gait) > 0.02
         q = priv["joint_pos"]
         contact = priv["foot_contact"]
+        foot_speed = jp.linalg.norm(priv["foot_vel"][:, :2], axis=-1)
+        clearance = jp.maximum(priv["foot_height"] - self.sole, 0.0)
         return {
             "track_lin": jp.exp(-jp.sum(jp.square(cmd_s[:2] - v[:2])) / cfg.track_sigma_lin),
             "track_ang": jp.exp(-jp.square(cmd_s[2] - w[2]) / cfg.track_sigma_ang),
@@ -384,7 +386,8 @@ class LocoEnv:
             # on the raw output: beyond the +-1 clip the robot no longer changes,
             # so a clipped penalty would go flat there too
             "residual": jp.sum(jp.square(raw[2:])),
-            "feet_slip": jp.sum(contact * jp.linalg.norm(priv["foot_vel"][:, :2], axis=-1)),
+            "feet_slip": jp.sum(contact * foot_speed),
+            "foot_scuff": jp.sum(foot_speed * jp.exp(-clearance / cfg.scuff_height)),
             "joint_limits": jp.sum(jp.clip(self.soft_lo - q, 0.0) + jp.clip(q - self.soft_hi, 0.0)),
             "stand_still": jp.sum(jp.abs(priv["joint_vel"])) * ~moving,
             # standing: all four feet down, at the nominal height; otherwise a still
@@ -392,5 +395,6 @@ class LocoEnv:
             # calibration offsets
             "stand_contact": jp.sum(1.0 - contact) * ~moving,
             "stand_height": jp.abs(priv["base_height"] - self.h_nom) * ~moving,
+            "stand_wobble": jp.sum(jp.square(w[:2])) * ~moving,
             "termination": done.astype(jp.float32),
         }

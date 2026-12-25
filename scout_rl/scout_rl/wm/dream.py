@@ -237,6 +237,7 @@ class DreamEnv:
             "joint_vel": nxt[ws.JOINT_VEL],
             "torque": jp.clip(torque, -stall, stall),
             "foot_contact": contact,
+            "foot_height": ws.foot_clearance(nxt, self.env.ctrl.geo),
             "foot_vel": ws.foot_velocity(nxt, self.env.ctrl.geo),
         }
 

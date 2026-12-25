@@ -192,7 +192,8 @@ def _noise_free_env(n, resample_s, steer=False):
     imu = replace(cfg.sim.imu, gyro_noise=0.0, gravity_noise=0.0)
     cmd = replace(cfg.cmd, resample_s=resample_s)
     cfg = replace(cfg, cmd=cmd, sim=replace(cfg.sim, domain=domain, imu=imu))
-    rewards = {**cfg.rewards, "mean_speed": 1.0}
+    # the terms that are off by default too
+    rewards = {**cfg.rewards, "mean_speed": 1.0, "foot_scuff": -1.0, "stand_wobble": -1.0}
     cfg = replace(cfg, steer=SteerConfig(enabled=steer), rewards=rewards)
     env = collect.make_env(cfg, n)
     return cfg, env, DreamEnv(env, cfg)

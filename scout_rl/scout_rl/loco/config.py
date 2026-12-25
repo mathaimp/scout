@@ -87,10 +87,14 @@ DEFAULT_REWARDS = {
     "action_acc": -0.01,
     "residual": -0.05,
     "feet_slip": -0.1,
+    # speed of the feet close to the ground, in contact or not: without it, a policy that
+    # is to wobble less swings its feet so low that calibration errors make them scrape
+    "foot_scuff": 0.0,
     "joint_limits": -2.0,
     "stand_still": -0.5,
     "stand_contact": -0.5,  # per foot out of contact, zero command (~20% of the standing reward)
     "stand_height": -20.0,  # per metre of height error, zero command (12 mm -> 0.24/s)
+    "stand_wobble": 0.0,  # roll-pitch rate at zero command, where it is far smaller
     "termination": -2.0,
 }
 
@@ -127,6 +131,7 @@ class LocoConfig:
     track_sigma_ang: float = 0.1  # tight enough that ignoring a slow turn costs reward
     mean_speed_tau: float = 0.5  # s, averaging time of the velocity error
     mean_speed_scale: float = 0.03  # m/s, error that halves the mean_speed reward
+    scuff_height: float = 0.006  # m, clearance at which foot_scuff has dropped to 1/e
     soft_limit: float = 0.95  # fraction of joint range before penalty
 
     # termination

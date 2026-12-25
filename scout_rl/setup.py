@@ -24,7 +24,7 @@ setup(
     maintainer="Mathai Mathew",
     maintainer_email="mathewp8616@gmail.com",
     description="Scout RL Implementation",
-    license="BSD",
+    license="MIT",
     entry_points={
         "console_scripts": [],
     },

@@ -15,7 +15,7 @@ setup(
     maintainer="Mathai Mathew",
     maintainer_email="mathewp8616@gmail.com",
     description="Scout hardware: ESP32 servo link (micro-ROS) and pose commands",
-    license="BSD",
+    license="MIT",
     entry_points={
         "console_scripts": ["pose = scout_hardware.pose:main"],
     },

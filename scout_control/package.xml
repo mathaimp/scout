@@ -5,7 +5,7 @@
   <version>0.2.0</version>
   <description>Scout locomotion on ROS: the scout_rl policy runtime (loco_node) and its Gazebo adapter</description>
   <maintainer email="mathewp8616@gmail.com">Mathai Mathew</maintainer>
-  <license>BSD</license>
+  <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>

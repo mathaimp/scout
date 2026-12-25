@@ -19,7 +19,7 @@ setup(
     maintainer="Mathai Mathew",
     maintainer_email="mathewp8616@gmail.com",
     description="Scout locomotion on ROS: scout_rl policy runtime and Gazebo adapter",
-    license="BSD",
+    license="MIT",
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [

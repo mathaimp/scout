@@ -177,10 +177,12 @@ class Controller:
         res_frac = g.stand_res_frac + (1.0 - g.stand_res_frac) * lvls
         res = acts[:, 2:].reshape(-1, 4, 3) * self.res_scale * res_frac[:, None, None]
 
+        curves = (g.gentle_swing, g.soft_landing, g.still_landing)
+
         def one(phi, f_k, h_k, cmd_k, res_k):
             d = gait_fn.stride_vectors(cmd_k, self.r_xy, g.duty / f_k)
             phases = gait_fn.leg_phases(phi, self.offsets)
-            off = gait_fn.foot_offsets(phases, d, h_k, g.duty, g.gentle_swing, g.soft_landing)
+            off = gait_fn.foot_offsets(phases, d, h_k, g.duty, *curves)
             return kin.legs_ik(self.feet0 + off + res_k, self.geo)
 
         q = jax.vmap(one)(phis, f, h, cmds, res)

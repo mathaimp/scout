@@ -39,6 +39,9 @@ class GaitConfig:
     # step up early and come down slowly: at speed, most of the wobble that is left is the
     # shock of the feet landing
     soft_landing: bool = False
+    # and stop moving over the ground early in the descent: feet land a little before the
+    # plan, and with the other curves they are still travelling then and slide
+    still_landing: bool = False
     dh_frac: float = 0.5  # policy step-height authority down (h >= 0.5 h0 = 1.75 cm)
     # ... and up (h <= 2 h0 = 7 cm, for rough terrain); the nominal step stays
     # 3.5 cm: a taller nominal step makes the bare generator sway, bounce and slip
